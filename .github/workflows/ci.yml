@@ -15,8 +15,8 @@ jobs:
       matrix:
         python: ["3.10", "3.12"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - name: Install
@@ -27,7 +27,7 @@ jobs:
         run: pytest -q -m "not sim"
       - name: Smoke run (MockLLM test double, symbolic world)
         run: ask-or-act run -c configs/smoke.yaml --out artifacts/smoke
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && matrix.python == '3.12'
         with:
           name: smoke-report
@@ -44,8 +44,8 @@ jobs:
       PYOPENGL_PLATFORM: osmesa
       ASK_OR_ACT_ARTIFACTS: artifacts/sim
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - name: System libraries for headless rendering
@@ -69,7 +69,7 @@ jobs:
           ask-or-act demo -c configs/sim_smoke.yaml --set world.render=true --set world.width=480
           --set world.height=360 --family ambiguous --policy conformal@0.1 --qhat 0.6 --fps 10
           --out artifacts/sim/demo
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: sim-artifacts

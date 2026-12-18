@@ -23,11 +23,11 @@ dependencies = [
 # robosuite itself is installed afterwards with `pip install --no-deps robosuite==1.5.2` (see hpc/setup_env.sh):
 # its own dependency list pulls in pynput and the GUI build of OpenCV, which fail on headless clusters.
 sim = [
-    "mujoco>=3.3.0",
+    "mujoco==3.3.7",  # robosuite 1.5.2 (Dec 2025) predates MuJoCo 4, which breaks its model loading
     "numba>=0.59",
     "scipy>=1.10",
     "opencv-python-headless>=4.8",
-    "pyopengl>=3.1",
+    "pyopengl>=3.1,<4",
     "termcolor>=2.0",
     "tqdm>=4.0",
 ]
