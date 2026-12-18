@@ -1,0 +1,8 @@
+# Physics check in CI: MuJoCo world + the MockLLM test double, a few tasks only.
+# Numbers from this config are NOT results.
+name: sim_smoke
+world: {type: robosuite, render: false}
+llm: {backend: mock}
+tasks: {calib: 6, test: 6}
+policies: [never, {conformal: [0.2]}]
+run: {workers: 1}

@@ -1,0 +1,11 @@
+# Fallback when vLLM cannot be installed: the model runs inside the experiment process with
+# transformers. One worker only (each worker would load its own copy of the model). Slow.
+name: hf_quick
+world: {type: symbolic, grasp_failure_rate: 0.1}
+llm:
+  backend: hf
+  model: Qwen/Qwen3-8B
+  scoring: logprob
+  chat_template_kwargs: {enable_thinking: false}
+tasks: {calib: 60, test: 40}
+run: {workers: 1}

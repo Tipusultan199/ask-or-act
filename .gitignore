@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# run outputs (results/ holds only the curated copy of a finished run; see docs/HPC.md)
+results/*/
+!results/README.md
+artifacts/
+*.mp4
+*.gif
+cache/
+*.log
+slurm-*.out
+
+# model weights and data never go into git
+*.pt
+*.pth
+*.safetensors
+*.bin
+hf_cache/

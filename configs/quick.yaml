@@ -1,0 +1,11 @@
+# First real run on a GPU node: a language model served by vLLM, symbolic world (no physics).
+# Takes minutes. Checks the model follows the prompts and gives a first look at the asking policies.
+name: quick
+world: {type: symbolic, grasp_failure_rate: 0.1}
+llm:
+  backend: vllm
+  model: Qwen/Qwen3-8B
+  scoring: logprob
+  extra_body: {chat_template_kwargs: {enable_thinking: false}}
+tasks: {calib: 100, test: 100}
+run: {workers: 8}

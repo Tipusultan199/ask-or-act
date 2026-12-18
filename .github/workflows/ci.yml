@@ -1,0 +1,76 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: lint and unit tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check .
+      - name: Unit tests
+        run: pytest -q -m "not sim"
+      - name: Smoke run (MockLLM test double, symbolic world)
+        run: ask-or-act run -c configs/smoke.yaml --out artifacts/smoke
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.python == '3.12'
+        with:
+          name: smoke-report
+          path: |
+            artifacts/smoke/summary.md
+            artifacts/smoke/figures/
+
+  sim:
+    name: physics (MuJoCo + robosuite, software rendering)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      MUJOCO_GL: osmesa
+      PYOPENGL_PLATFORM: osmesa
+      ASK_OR_ACT_ARTIFACTS: artifacts/sim
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: System libraries for headless rendering
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libosmesa6 libgl1 libglu1-mesa
+      - name: Install
+        run: |
+          python -m pip install -e ".[sim,dev]"
+          python -m pip install --no-deps robosuite==1.5.2
+          python -c "import mujoco, robosuite; print('mujoco', mujoco.__version__, 'robosuite', robosuite.__version__)"
+      - name: Physics tests
+        run: |
+          mkdir -p artifacts/sim
+          pytest -m sim -s -v tests/sim 2>&1 | tee artifacts/sim/tests.log
+          exit ${PIPESTATUS[0]}
+      - name: Setup check (one skill)
+        if: always()
+        run: ask-or-act check -c configs/sim_smoke.yaml --set world.render=true --render artifacts/sim/check.png
+      - name: Demo video (MockLLM test double)
+        if: always()
+        run: >
+          ask-or-act demo -c configs/sim_smoke.yaml --set world.render=true --set world.width=480
+          --set world.height=360 --family ambiguous --policy conformal@0.1 --qhat 0.6 --fps 10
+          --out artifacts/sim/demo
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sim-artifacts
+          path: artifacts/sim/

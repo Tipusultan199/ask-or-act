@@ -1,0 +1,10 @@
+# The main experiment: language model served by vLLM, MuJoCo physics (Kinova Gen3 + Robotiq 2F-85).
+name: main
+world: {type: robosuite, render: false}
+llm:
+  backend: vllm
+  model: Qwen/Qwen3-8B
+  scoring: logprob
+  extra_body: {chat_template_kwargs: {enable_thinking: false}}
+tasks: {calib: 200, test: 200}
+run: {workers: 14}

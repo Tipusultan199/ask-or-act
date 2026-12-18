@@ -1,0 +1,55 @@
+import json
+import os
+
+import numpy as np
+
+from ask_or_act.cli import main
+from ask_or_act.report import summarize, wilson
+from ask_or_act.video import VideoRecorder
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def test_wilson_interval():
+    lo, hi = wilson(8, 10)
+    assert 0.44 < lo < 0.5 and 0.94 < hi < 0.97
+    assert wilson(0, 0) != wilson(0, 0)  # NaN
+
+
+def test_summarize_skips_errors():
+    rec = {"success": True, "n_questions": 1, "n_unneeded_questions": 0, "n_wrong_actions": 0,
+           "n_skill_failures": 0, "covered": True, "usage": {"calls": 4, "prompt_tokens": 100, "completion_tokens": 10},
+           "seconds": 1.0}
+    s = summarize([rec, dict(rec, success=False, n_questions=0), {"error": "boom"}])
+    assert s["episodes"] == 2 and s["errors"] == 1 and s["success"] == 0.5 and s["help_rate"] == 0.5
+
+
+def test_cli_tasks_and_run(tmp_path, capsys):
+    assert main(["tasks", "--n", "8", "--family", "ambiguous"]) == 0
+    assert "goal" in capsys.readouterr().out
+    out = str(tmp_path / "smoke")
+    assert main(["run", "-c", os.path.join(ROOT, "configs", "smoke.yaml"), "--set", "run.workers=1",
+                 "--set", "tasks.calib=12", "--set", "tasks.test=8", "--out", out]) == 0
+    assert os.path.exists(os.path.join(out, "figures", "success_vs_help.png"))
+    assert main(["report", out]) == 0
+    assert main(["check", "-c", os.path.join(ROOT, "configs", "smoke.yaml")]) == 0
+
+
+def test_cli_demo_writes_video(tmp_path):
+    out = str(tmp_path / "demo")
+    assert main(["demo", "--family", "ambiguous", "--policy", "conformal@0.1", "--qhat", "0.6", "--fps", "4",
+                 "--out", out]) == 0
+    files = os.listdir(out)
+    assert any(f.endswith(".mp4") for f in files) and any(f.endswith(".json") for f in files)
+    rec = json.load(open(os.path.join(out, [f for f in files if f.endswith(".json")][0]), encoding="utf-8"))
+    assert rec["policy"] == "conformal@0.1"
+
+
+def test_video_recorder(tmp_path):
+    path = str(tmp_path / "v.mp4")
+    rec = VideoRecorder(path, fps=5)
+    rec.set_caption("Task: test", "Robot: hello")
+    for i in range(6):
+        rec.add(np.full((101, 99, 3), 20 * i, dtype=np.uint8))
+    rec.close()
+    assert os.path.getsize(path) > 0

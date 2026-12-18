@@ -1,0 +1,9 @@
+# Whole pipeline on a laptop or in CI: symbolic world + the MockLLM test double.
+# Numbers from this config are NOT results; they only show the code works end to end.
+name: smoke
+world: {type: symbolic, grasp_failure_rate: 0.1}
+llm:
+  backend: mock
+  mock: {noise: 0.6, error_rate: 0.05}
+tasks: {calib: 60, test: 40}
+run: {workers: 2}
