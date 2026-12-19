@@ -108,6 +108,7 @@ In OnDemand, open **Files**, select the `results_*.zip` and `demo_videos_*.zip` 
 
 ## Troubleshooting
 
+* **The model server stops with `Engine core initialization failed`.** The real cause is further up in `logs/vllm-*.log` (`grep -nE "[A-Za-z]+(Error|Exception): " logs/vllm-*.log`). vLLM compiles small C helpers when it starts, so it needs a working C compiler. The jobs check this first, and they fix a common case themselves: a cluster gcc module that cannot find its own runtime files (`cannot find crtbeginS.o`, `cannot find -lgcc`). If the job says the compiler cannot build a shared library, load a complete compiler first (`module avail gcc`, then for example `module load gcc/13.1.0`), or point `CC` to one.
 * **The check says there are no log-probabilities.** The server ignored `logprobs`. Make sure the server is vLLM, or run with `--set llm.scoring=verbalized`, which asks the model for its probabilities as JSON (a weaker baseline).
 * **`CUDA out of memory` in `logs/vllm-*.log`.** Lower `--max-model-len` to 4096 in the sbatch file, or use a smaller model (`MODEL=Qwen/Qwen3-4B`).
 * **The job vanishes from `squeue` at once and writes no log.** SLURM could not open its log file. Make sure the `logs` folder exists in the project folder (`mkdir -p logs`), and that you submitted from the project folder.

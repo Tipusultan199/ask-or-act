@@ -40,6 +40,21 @@ export MUJOCO_GL=${MUJOCO_GL:-disable}  # the experiment does not render (hpc/de
 echo "run $JOB on $(hostname) at $(date): $CONFIG, model $MODEL, $WORKERS workers, GPU ${CUDA_VISIBLE_DEVICES:-any}"
 nvidia-smi --query-gpu=index,name,memory.used,memory.total,driver_version --format=csv || true
 
+# vLLM (through Triton) compiles small C helpers when it starts, so it needs a working C compiler.
+# Some cluster gcc modules cannot find their own runtime files (crtbeginS.o, libgcc): point them there.
+CC_BIN=${CC:-gcc}
+if command -v "$CC_BIN" > /dev/null && [ "$("$CC_BIN" -print-file-name=crtbeginS.o)" = crtbeginS.o ]; then
+    CRT=$(find "$(dirname "$(dirname "$(command -v "$CC_BIN")")")/lib/gcc" -name crtbeginS.o 2> /dev/null | head -n 1 || true)
+    if [ -n "$CRT" ]; then export LIBRARY_PATH="$(dirname "$CRT")${LIBRARY_PATH:+:$LIBRARY_PATH}"; fi
+fi
+printf 'int f(void) { return 1; }\n' > "logs/cc-test-$JOB.c"
+if ! "$CC_BIN" -shared -fPIC "logs/cc-test-$JOB.c" -o "logs/cc-test-$JOB.so" 2> "logs/cc-test-$JOB.err"; then
+    echo "ERROR: the C compiler ($CC_BIN) cannot build a shared library, and vLLM needs one. Its error:"
+    head -n 5 "logs/cc-test-$JOB.err"
+    exit 1
+fi
+rm -f "logs/cc-test-$JOB".*
+
 # --host 127.0.0.1: the model server is not reachable from other machines on the cluster network
 .venv-vllm/bin/vllm serve "$MODEL" --host 127.0.0.1 --port "$PORT" --max-model-len 8192 --max-logprobs 20 \
     --gpu-memory-utilization "${GPU_UTIL:-0.90}" ${VLLM_ARGS:-} > "logs/vllm-$JOB.log" 2>&1 &
