@@ -16,6 +16,7 @@ mkdir -p logs  # SLURM writes the job logs here and does not create the folder i
 PYTHON=${PYTHON:-python3}
 MODEL=${MODEL:-Qwen/Qwen3-8B}
 export HF_HOME=${HF_HOME:-$PWD/hf_cache}
+export PIP_NO_CACHE_DIR=1  # no extra copy of torch and CUDA (several GB) in ~/.cache, which can fill a small home quota
 
 "$PYTHON" -c 'import sys; assert sys.version_info >= (3, 10), "need Python 3.10+; try: module load python/3.11"'
 

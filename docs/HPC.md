@@ -26,7 +26,7 @@ module load python/3.11      # (the module name differs per cluster)
 bash hpc/setup_env.sh
 ```
 
-This creates `.venv-sim` (the experiment, MuJoCo and robosuite) and `.venv-vllm` (the model server). It then downloads the model weights, about 16 GB, into `./hf_cache`. If your home quota is small, run the script from a project or scratch folder, or set `HF_HOME=/path/with/space` before running it.
+This creates `.venv-sim` (the experiment, MuJoCo and robosuite) and `.venv-vllm` (the model server). It then downloads the model weights, about 16 GB, into `./hf_cache`. All together it needs about 30 GB of disk space. If your home quota is small, run the script from a project or scratch folder, or set `HF_HOME=/path/with/space` before running it.
 
 If the newest vLLM does not work with the cluster's GPU driver (the error mentions CUDA or the driver version), pin an older vLLM:
 
