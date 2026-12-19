@@ -26,6 +26,9 @@
 #   MODEL=Qwen/Qwen3-14B sbatch hpc/run.sbatch             another model (download it first)
 #   VLLM_ARGS="--dtype half" sbatch hpc/run.sbatch         older GPUs without bfloat16 (V100, T4)
 # On a GPU machine without SLURM, start it with hpc/run_here.sh (same variables).
+# The whole script is one { ... } block: bash reads all of it before running any of it, so replacing
+# this file (an update in a shared home folder) cannot change or stop a run that has already started.
+{
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-$PWD}"
 mkdir -p logs
@@ -115,3 +118,5 @@ else ZIP="results_$(basename "$(dirname "${CONFIGS[0]}")")_${JOB}.zip"; fi
 ask-or-act pack "${DIRS[@]}" --zip "$ZIP" --extra "logs/vllm-$JOB.log" "logs/ask-or-act-$JOB.out"
 echo "finished at $(date) ($FAILED of ${#CONFIGS[@]} configs did not finish). Download $ZIP"
 [ "$FAILED" -eq 0 ]
+exit
+}

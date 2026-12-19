@@ -146,7 +146,7 @@ class Thinker(LLMClient):
             if think:
                 return LLMReply(self.think_reply, finish="stop" if "</think>" in self.think_reply else "length")
             return LLMReply('{"options": ["done()"]}')
-        return LLMReply("A", top_logprobs={"A": 0.0})
+        return LLMReply("A", top_logprobs={"A": 0.0}, finish="length")  # as vLLM: one token, then the limit
 
 
 def test_reasoning_reply_is_read_after_the_reasoning():
@@ -162,7 +162,7 @@ def test_cut_off_reasoning_is_asked_again_without_reasoning():
     usage = Usage()
     so = Planner(llm, think=["propose"]).options(CTX, usage)
     assert [str(a) for a in so.options] == ["done()"]  # the retry, never the draft inside the reasoning
-    assert usage.think_retries == 1 and usage.truncated == 1
+    assert usage.think_retries == 1 and usage.truncated == 1  # the scoring call's one token is no cut-off
     assert [c[:2] for c in llm.calls] == [("propose", True), ("propose", False), ("choose", False)]
     assert strip_think("<think>a</think>b") == "b" and strip_think("<think>cut") == "" and strip_think("x") == "x"
     with pytest.raises(ValueError):

@@ -10,6 +10,9 @@
 #          PYTHON=python3.11 bash hpc/setup_env.sh        # choose the Python (3.10 or newer)
 #          MODEL=Qwen/Qwen3-14B bash hpc/setup_env.sh      # another model
 #          VLLM_SPEC="vllm==0.11.0" bash hpc/setup_env.sh  # pin vLLM if the newest one needs a newer driver
+# The whole script is one { ... } block: bash reads all of it before running any of it, so replacing
+# this file (an update in a shared home folder) cannot change or stop a run that has already started.
+{
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p logs  # SLURM writes the job logs here and does not create the folder itself
@@ -41,3 +44,5 @@ echo "Setup done. Next, a quick run (about 1 hour):"
 echo "  on a GPU machine without SLURM:  CONFIG=configs/quick.yaml bash hpc/run_here.sh"
 echo "  on a SLURM cluster:              CONFIG=configs/quick.yaml sbatch hpc/run.sbatch   (set the partition first)"
 echo "See docs/HPC.md."
+exit
+}

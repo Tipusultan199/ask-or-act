@@ -49,16 +49,17 @@ class Usage:
     seconds: float = 0.0
     cached: int = 0
     parse_failures: int = 0
-    truncated: int = 0  # replies cut off at the token limit
+    truncated: int = 0  # answers cut off at the token limit (not the one-token scoring calls)
     think_retries: int = 0  # reasoning replies with no usable answer, asked again without reasoning
 
-    def add(self, r: LLMReply) -> None:
+    def add(self, r: LLMReply, answer: bool = True) -> None:
+        """Count one call; ``answer`` is False for a scoring call, which always stops at its one token."""
         self.calls += 1
         self.prompt_tokens += r.prompt_tokens
         self.completion_tokens += r.completion_tokens
         self.seconds += r.seconds
         self.cached += int(r.cached)
-        self.truncated += int(r.finish == "length")
+        self.truncated += int(answer and r.finish == "length")
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -201,7 +202,7 @@ class Planner:
 
     def _ask_llm(self, user: str, usage: Usage, tag: str, **kw) -> LLMReply:
         reply = self.llm.chat(self._messages(user), tag=tag, **kw)
-        usage.add(reply)
+        usage.add(reply, answer=kw.get("max_tokens", 2) > 1)
         return reply
 
     @staticmethod

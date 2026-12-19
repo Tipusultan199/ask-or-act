@@ -7,6 +7,9 @@
 #   bash hpc/run_here.sh hpc/demo.sbatch                     demo videos, after the main experiment
 #   GPU=1 bash hpc/run_here.sh                               use GPU 1 (the numbers nvidia-smi shows)
 # MODEL, VLLM_ARGS and WORKERS work as for hpc/run.sbatch.
+# The whole script is one { ... } block: bash reads all of it before running any of it, so replacing
+# this file (an update in a shared home folder) cannot change or stop a run that has already started.
+{
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p logs
@@ -71,3 +74,5 @@ echo "$PID" > "logs/${NAME:-job}-$JOB.pid"
 echo "Started $SCRIPT (${CONFIG:-configs/main.yaml}) on $(hostname), $INFO, run id $JOB."
 echo "Follow it:  tail -f $LOG      (Ctrl+C stops following; the run goes on)"
 echo "Stop it:    kill -- -$PID"
+exit
+}

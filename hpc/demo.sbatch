@@ -13,6 +13,9 @@
 #   sbatch hpc/demo.sbatch                                  on a SLURM cluster
 #   bash hpc/run_here.sh hpc/demo.sbatch                    on a GPU machine without SLURM
 #   RESULTS=results/main POLICY=conformal@0.1 sbatch hpc/demo.sbatch
+# The whole script is one { ... } block: bash reads all of it before running any of it, so replacing
+# this file (an update in a shared home folder) cannot change or stop a run that has already started.
+{
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-$PWD}"
 mkdir -p logs
@@ -75,3 +78,5 @@ python - "$JOB" <<'PY'
 import shutil, sys
 print(shutil.make_archive(f"demo_videos_{sys.argv[1]}", "zip", f"demo_videos_{sys.argv[1]}"))
 PY
+exit
+}
