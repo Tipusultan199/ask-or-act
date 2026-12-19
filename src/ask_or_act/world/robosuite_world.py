@@ -55,7 +55,7 @@ def _wrap(angle: float, period: float) -> float:
 
 
 CAMERAS = {
-    "demo": ((0.95, -1.05, 1.62), (-0.22, 0.0, 0.98), (0.0, 0.0, 1.0)),  # front-right, whole arm and table
+    "demo": ((1.04, -1.13, 1.69), (-0.22, 0.0, 1.0), (0.0, 0.0, 1.0)),  # front-right, whole arm and table
     "top": ((0.0, 0.0, 1.95), (0.0, 0.0, TABLE_Z), (1.0, 0.0, 0.0)),  # bird's eye, far side of the table up
 }
 
@@ -246,8 +246,27 @@ class RobosuiteWorld(World):
         if self.debug:
             p, Rc = self._eef()
             print(f"    [move {name}] not converged: pos err {np.linalg.norm(pos - p) * 1000:.1f} mm, "
-                  f"rot err {np.linalg.norm(Rotation.from_matrix(R @ Rc.T).as_rotvec()):.3f} rad")
+                  f"rot err {np.linalg.norm(Rotation.from_matrix(R @ Rc.T).as_rotvec()):.3f} rad{self._diag()}")
         return False
+
+    def _diag(self) -> str:
+        """Debug text: arm joints near a limit, and arm contacts with anything but the objects it may touch."""
+        m, d = self.sim.model, self.sim.data
+        notes = []
+        for name in self.robot.robot_joints:
+            j = m.joint_name2id(name)
+            if m.jnt_limited[j]:
+                lo, hi = m.jnt_range[j]
+                q = d.qpos[m.jnt_qposadr[j]]
+                if min(q - lo, hi - q) < np.radians(5):
+                    notes.append(f"{name} at {np.degrees(q):.0f} deg (limits {np.degrees(lo):.0f}..{np.degrees(hi):.0f})")
+        for i in range(d.ncon):
+            c = d.contact[i]
+            a, b = m.geom_id2name(c.geom1) or "?", m.geom_id2name(c.geom2) or "?"
+            if (a.startswith("robot0_") or b.startswith("robot0_")) and not (a.startswith("gripper0_")
+                                                                              or b.startswith("gripper0_")):
+                notes.append(f"contact {a} / {b}")
+        return ("; " + ", ".join(notes)) if notes else ""
 
     def _hold(self, steps: int, grip: float) -> None:
         p, R = self._eef()
@@ -259,11 +278,18 @@ class RobosuiteWorld(World):
         grip = GRIP_OPEN if self._grip_level() < 0 else GRIP_CLOSED
         self._hold(steps, grip)
 
-    def _go_home(self) -> None:
+    def _go_home(self) -> bool:
         p, _ = self._eef()
         if p[2] < TABLE_Z + 0.15:
             self._move([p[0], p[1], TABLE_Z + 0.20], self.R_home, GRIP_OPEN, max_steps=60, tol=0.015, name="up")
-        self._move(self.p_home, self.R_home, GRIP_OPEN, max_steps=160, tol=0.012, name="home")
+        if self._move(self.p_home, self.R_home, GRIP_OPEN, max_steps=160, tol=0.012, name="home"):
+            return True
+        # From the far edge of the table the straight path back can stall: go round through a raised midpoint.
+        p, _ = self._eef()
+        via = 0.5 * (p + self.p_home)
+        via[2] = max(p[2], self.p_home[2]) + 0.06
+        self._move(via, self.R_home, GRIP_OPEN, max_steps=80, tol=0.02, name="via")
+        return self._move(self.p_home, self.R_home, GRIP_OPEN, max_steps=120, tol=0.012, name="home, 2nd try")
 
     # ------------------------------------------------------------------ World interface
 

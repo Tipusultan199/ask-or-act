@@ -67,7 +67,7 @@ def test_reachability(world):
     """The gripper reaches every corner of the workspace at grasp height, pointing down."""
     ws = Workspace()
     world.reset(Scene((), ()), seed=0)
-    rows = []
+    rows, homes = [], []
     for x in ws.x_range:
         for y in ws.y_range:
             for z in (TABLE_Z + 0.015, TABLE_Z + 0.12):
@@ -77,10 +77,11 @@ def test_reachability(world):
                 err = float(np.linalg.norm(p - np.array([x, y, z])))
                 tilt = float(np.degrees(np.arccos(np.clip(-R[2, 2], -1, 1))))
                 rows.append((x, y, round(z - TABLE_Z, 3), round(err * 1000, 1), round(tilt, 1)))
-                world._go_home()
+                homes.append(world._go_home())
     print("\n(x, y, height above table, position error mm, tilt deg)")
     for r in rows:
         print("  ", r)
+    print(f"back home within 12 mm: {sum(homes)}/{len(homes)}")
     assert max(r[3] for r in rows) < 15.0
     assert max(r[4] for r in rows) < 10.0
 
