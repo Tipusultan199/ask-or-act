@@ -1,8 +1,11 @@
-# Running the experiments on a SLURM cluster
+# Running the experiments on a GPU machine or a SLURM cluster
 
-You need a cluster account with access to one GPU node. A 24 GB GPU or larger is best (A10, L4, A5000, A6000, L40S, A100, H100). These steps work in an Open OnDemand shell (**Clusters → Shell Access**) or over SSH.
+You need one NVIDIA GPU with about 22 GB free. A 24 GB GPU or larger is best (A10, L4, A5000, A6000, L40S, A100, H100). These steps work in an Open OnDemand shell (**Clusters → Shell Access**) or over SSH. There are two ways to start a run:
 
-**Before the first run,** ask research computing whether you may run an open-weights language model (Qwen3-8B, served with vLLM) on the cluster. Some universities want to know about this.
+* **A GPU machine you log in to directly** (a lab or department GPU server, no SLURM): steps 1, 2, then [GPU machine without SLURM](#gpu-machine-without-slurm).
+* **A SLURM cluster** (you submit jobs with `sbatch`): steps 1 to 7.
+
+Check with your cluster's rules before running an open-weights language model (Qwen3-8B, served with vLLM) there.
 
 ## 1. Get the code onto the cluster
 
@@ -18,7 +21,7 @@ unzip ask-or-act-main.zip && cd ask-or-act-main
 
 If you already use git on the cluster, `git clone` works too.
 
-## 2. One-time setup (20 to 40 minutes, on the login node)
+## 2. One-time setup (20 to 40 minutes, on the login node or the GPU machine)
 
 ```bash
 module avail python          # if the default python3 is older than 3.10, load a newer one:
@@ -33,6 +36,22 @@ If the newest vLLM does not work with the cluster's GPU driver (the error mentio
 ```bash
 VLLM_SPEC="vllm==0.10.2" bash hpc/setup_env.sh
 ```
+
+## GPU machine without SLURM
+
+After the setup, one command starts a run in the background. You can close the browser or log out while it runs. It picks the GPU with the most free memory, and it stops with a message if no GPU has about 22 GB free.
+
+```bash
+CONFIG=configs/quick.yaml bash hpc/run_here.sh   # quick run without physics, about 1 hour
+bash hpc/run_here.sh                             # main run with MuJoCo physics, a few hours
+bash hpc/run_here.sh hpc/demo.sbatch             # demo videos, after the main run
+```
+
+Each command prints the log file to follow (`tail -f logs/...`) and the command that stops the run. A stopped main run continues where it stopped when you start it again. `GPU=1 bash hpc/run_here.sh` chooses the GPU yourself (the numbers that `nvidia-smi` shows).
+
+If two machines share your home folder, the setup made on one usually works on the other; `run_here.sh` tells you if it does not. Runs on different machines can share one folder: they write to different results folders and logs.
+
+The results zip files are written in the project folder, as below.
 
 ## 3. Tell SLURM which GPU partition to use
 

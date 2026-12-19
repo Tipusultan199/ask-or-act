@@ -11,41 +11,59 @@
 ##SBATCH --account=your_account
 #
 # One experiment, start to finish:
-#   1. starts a vLLM server for the model on this node's GPU,
+#   1. starts a vLLM server for the model on this machine's GPU,
 #   2. checks the setup (one physics skill, and that the server returns log-probabilities),
 #   3. runs calibration and every asking policy on the test tasks, in parallel worker processes,
-#   4. packs the results into results_<name>_<jobid>.zip in this folder.
-# A run that is stopped (time limit, preemption) resumes where it stopped: submit it again.
+#   4. packs the results into results_<name>_<run id>.zip in this folder.
+# A run that is stopped (time limit, preemption, reboot) resumes where it stopped: start it again.
 #
+# On a SLURM cluster:
 #   sbatch hpc/run.sbatch                                  main experiment (configs/main.yaml)
 #   CONFIG=configs/quick.yaml sbatch hpc/run.sbatch        quick run without physics
 #   MODEL=Qwen/Qwen3-14B sbatch hpc/run.sbatch             another model (download it first)
 #   VLLM_ARGS="--dtype half" sbatch hpc/run.sbatch         older GPUs without bfloat16 (V100, T4)
+# On a GPU machine without SLURM, start it with hpc/run_here.sh (same variables).
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-$PWD}"
 mkdir -p logs
-JOB=${SLURM_JOB_ID:-local}
+JOB=${SLURM_JOB_ID:-${JOB:-$(hostname | cut -d. -f1)-$(date +%m%d-%H%M%S)}}
 CONFIG=${CONFIG:-configs/main.yaml}
 MODEL=${MODEL:-Qwen/Qwen3-8B}
-PORT=${PORT:-$((20000 + ${SLURM_JOB_ID:-0} % 20000))}
-WORKERS=${WORKERS:-$(( ${SLURM_CPUS_PER_TASK:-8} - 2 ))}
+PORT=${PORT:-$((20000 + ${SLURM_JOB_ID:-$RANDOM} % 20000))}
+CPUS=${SLURM_CPUS_PER_TASK:-$(nproc)}
+WORKERS=${WORKERS:-$(( CPUS > 16 ? 14 : (CPUS > 3 ? CPUS - 2 : 1) ))}
 export HF_HOME=${HF_HOME:-$PWD/hf_cache}
 export HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-1}  # use the weights hpc/setup_env.sh downloaded; no internet needed
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-export MUJOCO_GL=${MUJOCO_GL:-egl}
+export MUJOCO_GL=${MUJOCO_GL:-disable}  # the experiment does not render (hpc/demo.sbatch does), so no OpenGL needed
 
-echo "job $JOB on $(hostname) at $(date): $CONFIG, model $MODEL, $WORKERS workers"
-nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv || true
+echo "run $JOB on $(hostname) at $(date): $CONFIG, model $MODEL, $WORKERS workers, GPU ${CUDA_VISIBLE_DEVICES:-any}"
+nvidia-smi --query-gpu=index,name,memory.used,memory.total,driver_version --format=csv || true
 
 # --host 127.0.0.1: the model server is not reachable from other machines on the cluster network
 .venv-vllm/bin/vllm serve "$MODEL" --host 127.0.0.1 --port "$PORT" --max-model-len 8192 --max-logprobs 20 \
-    --gpu-memory-utilization 0.90 ${VLLM_ARGS:-} > "logs/vllm-$JOB.log" 2>&1 &
+    --gpu-memory-utilization "${GPU_UTIL:-0.90}" ${VLLM_ARGS:-} > "logs/vllm-$JOB.log" 2>&1 &
 VLLM_PID=$!
 trap 'kill $VLLM_PID 2>/dev/null || true' EXIT
 
+echo "loading the model (a few minutes; log: logs/vllm-$JOB.log)"
+for _ in $(seq 480); do  # up to 40 minutes
+    if ! kill -0 "$VLLM_PID" 2>/dev/null; then
+        echo "ERROR: the model server stopped. The end of logs/vllm-$JOB.log:"
+        tail -n 40 "logs/vllm-$JOB.log"
+        exit 1
+    fi
+    if .venv-sim/bin/python -c "import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=5)" \
+        "http://127.0.0.1:$PORT/v1/models" 2>/dev/null; then
+        break
+    fi
+    sleep 5
+done
+echo "model server is up at $(date)"
+
 source .venv-sim/bin/activate
 export ASK_OR_ACT_LLM_URL="http://127.0.0.1:$PORT/v1"
-ask-or-act check -c "$CONFIG" --set llm.model="$MODEL" --wait 2400
+ask-or-act check -c "$CONFIG" --set llm.model="$MODEL" --wait 300
 ask-or-act run -c "$CONFIG" --set llm.model="$MODEL" --workers "$WORKERS"
 NAME=$(python -c "import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))['name'])" "$CONFIG")
 ask-or-act pack -c "$CONFIG" --set llm.model="$MODEL" --zip "results_${NAME}_${JOB}.zip" \

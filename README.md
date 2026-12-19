@@ -73,7 +73,7 @@ MUJOCO_GL=egl pytest -m sim -s tests/sim
 
 ## Full experiment (GPU cluster, SLURM)
 
-See [docs/HPC.md](docs/HPC.md). One script sets up two environments: the robot and experiment code in one, and vLLM in the other. One job starts the model server, checks the setup, runs calibration and all policies in parallel, and packs the results into a zip.
+See [docs/HPC.md](docs/HPC.md). One script sets up two environments: the robot and experiment code in one, and vLLM in the other. One job starts the model server, checks the setup, runs calibration and all policies in parallel, and packs the results into a zip. It runs on a SLURM cluster (`sbatch hpc/run.sbatch`) or on a GPU machine without one (`bash hpc/run_here.sh`).
 
 ## Layout
 
@@ -88,7 +88,7 @@ src/ask_or_act/
   llm/                       vLLM / OpenAI-compatible client, transformers, response cache, test double
   report.py, video.py        tables, figures, captioned demo videos
 configs/                     smoke (CI), quick and main (cluster)
-hpc/                         environment setup and SLURM job
+hpc/                         environment setup, SLURM jobs, and run_here.sh for GPU machines without SLURM
 ```
 
 ## License
