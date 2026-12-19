@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 
@@ -106,6 +107,42 @@ def _qhat_for(args, cfg, spec, world, planner) -> dict[float, float] | None:
     return {spec.param: q}
 
 
+def _short(action: str) -> str:
+    m = re.match(r"pick_place\((\w+), (\w+)\)", action)
+    return f"{m[1]} -> {m[2]}".replace("_", " ") if m else action.replace("()", "").replace("_", " ")
+
+
+def _why(data: dict, spec, decision: str) -> str | None:
+    """One short caption line with the scores behind the decision to act or ask."""
+    probs, options, letters = data.get("probs"), data.get("options"), data.get("letters")
+    if not probs or options is None or letters is None:
+        return None
+    names = {k: _short(a) for k, a in zip(letters, options)}
+    if data.get("other"):
+        names[data["other"]] = "none of these"
+
+    def p(k):
+        return probs.get(k, 0.0)
+
+    pred = [k for k in (data.get("pred_set") or []) if k in names]
+    shown = sorted(pred if spec.kind == "conformal" and pred else names, key=p, reverse=True)
+    shown = shown[:3] if spec.kind == "conformal" else shown[:1]
+    parts = [f"{names[k]} {100 * p(k):.0f}%" for k in shown]
+    rest = 1.0 - sum(p(k) for k in shown)
+    if rest >= 0.005:
+        parts.append(f"rest {100 * rest:.0f}%")
+    text = "Why: " + ", ".join(parts) + "."
+    if spec.kind == "conformal":
+        n = len(pred)
+        text += f" {n} option{'s' if n != 1 else ''} in the {100 * (1 - spec.param):.0f}% set, so {decision}."
+    elif spec.kind == "threshold":
+        side = "above" if decision == "act" else "below"
+        text += f" Top option is {side} the {100 * spec.param:.0f}% threshold, so {decision}."
+    elif spec.kind == "never":
+        text += " This robot never asks."
+    return text
+
+
 def cmd_demo(args) -> int:
     from .episode import EpisodeConfig, run_episode
     from .llm import make_llm
@@ -150,10 +187,14 @@ def cmd_demo(args) -> int:
         def on_event(kind, data, rec=rec, last=last, state=state, task=task):
             head = f"Task: {task.instruction}"
             if kind == "question":
-                state["lines"] = [head, f'Robot: "{data["question"]}"', f'User: "{data["answer"]}"']
-                print(f"  robot asks: {data['question']}\n  user says:  {data['answer']}")
+                state["lines"] = [head, f'Robot: "{data["question"]}"', f'Person: "{data["answer"]}"',
+                                  _why(data, spec, "ask")]
+                print(f"  robot asks: {data['question']}\n  person says: {data['answer']}")
             elif kind == "action":
-                state["lines"] = [head, f"Robot: I will {data['text']}."]
+                if data.get("asked"):
+                    state["lines"] = [*state["lines"][:3], f"Robot: OK, I will {data['text']}."]
+                else:
+                    state["lines"] = [head, f"Robot: I will {data['text']}.", _why(data, spec, "act")]
                 print(f"  robot acts: {data['action']}")
             elif kind == "result":
                 state["lines"] = [head, ("Done: " if data["success"] else "Problem: ") + data["message"] + "."]

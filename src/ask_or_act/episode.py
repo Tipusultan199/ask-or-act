@@ -73,6 +73,11 @@ def _true_letters(so, correct) -> list[str]:
     return hits or [so.other]
 
 
+def _scores(rec: dict) -> dict:
+    """The planner's option scores at this step, for event listeners."""
+    return {k: rec.get(k) for k in ("options", "letters", "other", "probs", "pred_set")}
+
+
 def _question_text(options: list[Action], scene) -> str:
     if not options:
         return "I am not sure what to do next. What would you like me to do?"
@@ -184,7 +189,7 @@ def run_episode(task: Task, world: World, planner: Planner, spec: PolicySpec, po
                         action = user.last_hint
                 history.append(f'The robot asked: "{question}" The user answered: "{reply}"')
                 rec.update({"question": question, "answer": reply})
-                emit("question", {"question": question, "answer": reply})
+                emit("question", {"question": question, "answer": reply, **_scores(rec)})
                 if action is None:
                     steps.append(rec)
                     continue
@@ -192,7 +197,8 @@ def run_episode(task: Task, world: World, planner: Planner, spec: PolicySpec, po
                 consecutive_q = 0
 
             rec["action"] = str(action)
-            emit("action", {"action": str(action), "text": describe_action(action, task.scene)})
+            emit("action", {"action": str(action), "text": describe_action(action, task.scene),
+                            "asked": "question" in rec, **_scores(rec)})
             if action.kind in (DONE, INFEASIBLE):
                 terminated = "done" if action.kind == DONE else "infeasible"
                 history.append(f"{action}")

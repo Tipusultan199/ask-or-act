@@ -20,7 +20,7 @@ from robosuite.environments.manipulation.manipulation_env import ManipulationEnv
 from robosuite.models.arenas import TableArena
 from robosuite.models.objects import BoxObject, CylinderObject
 from robosuite.models.tasks import ManipulationTask
-from robosuite.utils.mjcf_utils import array_to_string
+from robosuite.utils.mjcf_utils import array_to_string, find_elements
 from scipy.spatial.transform import Rotation
 
 from ..actions import PICK_PLACE, Action
@@ -55,7 +55,7 @@ def _wrap(angle: float, period: float) -> float:
 
 
 CAMERAS = {
-    "demo": ((0.62, -0.78, 1.42), (-0.14, 0.0, 0.86), (0.0, 0.0, 1.0)),  # front-right, above the table
+    "demo": ((0.95, -1.05, 1.62), (-0.22, 0.0, 0.98), (0.0, 0.0, 1.0)),  # front-right, whole arm and table
     "top": ((0.0, 0.0, 1.95), (0.0, 0.0, TABLE_Z), (1.0, 0.0, 0.0)),  # bird's eye, far side of the table up
 }
 
@@ -106,6 +106,11 @@ class TabletopEnv(ManipulationEnv):
         arena = TableArena(table_full_size=self.table_full_size, table_friction=(1.0, 5e-3, 1e-4),
                            table_offset=self.table_offset)
         arena.set_origin([0, 0, 0])
+        arena.table_visual.set("material", "table_mat")  # plain warm grey top: white and black places stand out
+        tex = find_elements(root=arena.asset, tags="texture", attribs={"name": "textable"}, return_first=True)
+        if tex is not None:
+            tex.set("rgb1", "0.62 0.58 0.53")
+            tex.set("rgb2", "0.62 0.58 0.53")
         for name, (pos, target, up) in CAMERAS.items():
             arena.set_camera(name, pos, _lookat_quat(pos, target, up))
         models = []
