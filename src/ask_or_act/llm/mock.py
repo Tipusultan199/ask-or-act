@@ -104,7 +104,8 @@ class MockLLM(LLMClient):
 
     # ------------------------------------------------------------------ chat
 
-    def chat(self, messages, *, max_tokens=256, temperature=0.0, logprobs=0, tag="") -> LLMReply:
+    def chat(self, messages, *, max_tokens=256, temperature=0.0, logprobs=0, tag="", think=False,
+             seed=None) -> LLMReply:
         if self.view is None:
             raise RuntimeError("MockLLM.bind() must be called before each planner step")
         prompt = messages[-1]["content"]

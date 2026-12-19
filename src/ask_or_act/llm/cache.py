@@ -1,7 +1,8 @@
-"""Response cache: identical greedy requests are answered once.
+"""Response cache: identical repeatable requests are answered once.
 
-The step-1 prompt of a task is the same for every asking policy, so caching cuts the number of
-model calls and makes reruns reproducible. Each worker process writes its own JSONL file.
+A request is repeatable when it is greedy (temperature 0) or sampled with a fixed seed. The step-1
+prompt of a task is the same for every asking policy, so caching cuts the number of model calls
+and makes reruns reproducible. Each worker process writes its own JSONL file.
 """
 
 from __future__ import annotations
@@ -30,23 +31,26 @@ class CachedLLM(LLMClient):
                     except (json.JSONDecodeError, KeyError):
                         continue  # a half-written last line after a crash
 
-    def _key(self, messages, max_tokens, logprobs) -> str:
-        payload = json.dumps(
-            {"model": self.inner.name, "messages": messages, "max_tokens": max_tokens, "logprobs": logprobs},
-            sort_keys=True,
-        )
+    def _key(self, messages, max_tokens, logprobs, temperature=0.0, think=False, seed=None) -> str:
+        req = {"model": self.inner.name, "messages": messages, "max_tokens": max_tokens, "logprobs": logprobs}
+        if temperature > 0 or think or seed is not None:  # older cache files hold greedy replies under the short key
+            req.update({"temperature": temperature, "think": bool(think), "seed": seed})
+        payload = json.dumps(req, sort_keys=True)
         return hashlib.sha256(payload.encode()).hexdigest()
 
-    def chat(self, messages, *, max_tokens=256, temperature=0.0, logprobs=0, tag="") -> LLMReply:
-        if temperature > 0:
-            return self.inner.chat(messages, max_tokens=max_tokens, temperature=temperature, logprobs=logprobs, tag=tag)
-        key = self._key(messages, max_tokens, logprobs)
+    def chat(self, messages, *, max_tokens=256, temperature=0.0, logprobs=0, tag="", think=False,
+             seed=None) -> LLMReply:
+        kw = {"max_tokens": max_tokens, "temperature": temperature, "logprobs": logprobs, "tag": tag,
+              "think": think, "seed": seed}
+        if temperature > 0 and seed is None:  # unrepeatable sampling is never cached
+            return self.inner.chat(messages, **kw)
+        key = self._key(messages, max_tokens, logprobs, temperature, think, seed)
         if key in self._mem:
             reply = LLMReply(**self._mem[key])
             reply.cached = True
             reply.seconds = 0.0
             return reply
-        reply = self.inner.chat(messages, max_tokens=max_tokens, temperature=0.0, logprobs=logprobs, tag=tag)
+        reply = self.inner.chat(messages, **kw)
         row = asdict(reply)
         row.pop("cached", None)
         self._mem[key] = row

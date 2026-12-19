@@ -26,6 +26,9 @@ class EpisodeConfig:
     step_factor: int = 2  # step budget = step_factor * goal steps + extra_steps
     extra_steps: int = 4
     max_consecutive_questions: int = 3
+    # Off by default: the planner sees only what was done, as in calibration. With the dialogue in the
+    # history, test prompts differ from calibration prompts and the coverage guarantee no longer holds.
+    dialogue_in_history: bool = False
 
 
 class _Tracker:
@@ -34,7 +37,8 @@ class _Tracker:
     def __init__(self, task: Task, world: World, llm):
         self.task = task
         self.world = world
-        self.goal_ids = list(range(len(task.goals)))  # goals the planner could still infer
+        self.goal_ids = list(range(len(task.goals)))  # goals the planner could infer from its prompt
+        self.told_ids = list(self.goal_ids)  # goals still possible given everything the user has said
         self.picks = 0
         self.events: list[dict] = []
         self.mock = find_mock(llm)
@@ -62,6 +66,7 @@ class _Tracker:
         history.append(f"{action} -> {'succeeded' if result.success else 'failed'}: {result.message}.")
         if result.success:
             self.goal_ids = filter_goals(self.task, self.goal_ids, action, zone_of)
+            self.told_ids = filter_goals(self.task, self.told_ids, action, zone_of)
             if any(p.kind == "displace" and p.after == nxt for p in self.task.perturbations):
                 self.events.append({"pick": nxt, "kind": "displace", "what": self.world.displace(action.obj)})
         return {"success": result.success, "message": result.message, "sim_steps": result.sim_steps,
@@ -71,6 +76,17 @@ class _Tracker:
 def _true_letters(so, correct) -> list[str]:
     hits = [k for k, a in zip(so.letters, so.options) if a in correct]
     return hits or [so.other]
+
+
+def _teacher(so, correct) -> Action:
+    """The step a covered test episode would take, so calibration follows the same path: the most
+    likely correct option (the simulated user picks the first correct option in the robot's
+    most-likely-first list; on a tie the earlier letter), or, if no option is correct, the step the
+    user would name."""
+    hits = [k for k, a in zip(so.letters, so.options) if a in correct]
+    if hits:
+        return so.action_of(max(hits, key=lambda k: so.probs.get(k, 0.0)))
+    return min(correct)
 
 
 def _scores(rec: dict) -> dict:
@@ -136,7 +152,7 @@ def run_episode(task: Task, world: World, planner: Planner, spec: PolicySpec, po
         for t in range(budget):
             ctx, zone_of = tr.context(history)
             correct = correct_next_actions(zone_of, task.goal)
-            ambiguous = step_is_ambiguous(task, tr.goal_ids, zone_of)
+            ambiguous = step_is_ambiguous(task, tr.told_ids, zone_of)  # a question is needed only if this is True
             rec: dict = {"t": t, "correct": sorted(map(str, correct)), "ambiguous": ambiguous}
             action: Action | None = None
             ask: list[Action] | None = None
@@ -184,10 +200,13 @@ def run_episode(task: Task, world: World, planner: Planner, spec: PolicySpec, po
                 else:
                     reply = user.answer_open(zone_of)
                 if user.last_hint is not None:
-                    tr.goal_ids = filter_goals(task, tr.goal_ids, user.last_hint, zone_of)
+                    tr.told_ids = filter_goals(task, tr.told_ids, user.last_hint, zone_of)
+                    if cfg.dialogue_in_history:  # the test-double model knows only what its prompt says
+                        tr.goal_ids = filter_goals(task, tr.goal_ids, user.last_hint, zone_of)
                     if action is None:  # the user said what to do next: do it
                         action = user.last_hint
-                history.append(f'The robot asked: "{question}" The user answered: "{reply}"')
+                if cfg.dialogue_in_history:
+                    history.append(f'The robot asked: "{question}" The user answered: "{reply}"')
                 rec.update({"question": question, "answer": reply})
                 emit("question", {"question": question, "answer": reply, **_scores(rec)})
                 if action is None:
@@ -246,7 +265,10 @@ def run_episode(task: Task, world: World, planner: Planner, spec: PolicySpec, po
 
 def run_calibration_episode(task: Task, world: World, planner: Planner, seed: int = 0,
                             cfg: EpisodeConfig | None = None) -> dict:
-    """Follow a correct plan (teacher forcing) and record the model's score for it at every step."""
+    """Follow a correct plan (teacher forcing) and record the model's score for it at every step.
+
+    The plan is the one a test episode follows while its prediction sets cover the truth (see
+    ``_teacher``), and the history holds only what was done, so calibration and test prompts match."""
     from .conformal import step_score
 
     cfg = cfg or EpisodeConfig()
@@ -266,7 +288,7 @@ def run_calibration_episode(task: Task, world: World, planner: Planner, seed: in
         true = _true_letters(so, correct)
         s = step_score(so.probs, true)
         step_scores.append(s)
-        teacher = min(correct)
+        teacher = _teacher(so, correct)
         rec = {"t": t, **so.to_dict(), "true_letters": true, "score": round(s, 6), "teacher": str(teacher)}
         if teacher.kind in (DONE, INFEASIBLE):
             steps.append(rec)

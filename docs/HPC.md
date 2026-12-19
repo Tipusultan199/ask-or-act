@@ -43,6 +43,7 @@ After the setup, one command starts a run in the background. You can close the b
 
 ```bash
 CONFIG=configs/quick.yaml bash hpc/run_here.sh   # quick run without physics, about 1 hour
+CONFIG=configs/ablation bash hpc/run_here.sh     # five planner settings without physics, one zip
 bash hpc/run_here.sh                             # main run with MuJoCo physics, a few hours
 bash hpc/run_here.sh hpc/demo.sbatch             # demo videos, after the main run
 ```
@@ -74,6 +75,14 @@ Always submit from the project folder (`ask-or-act-main`): the job finds its fil
 This checks that the model server starts, that it returns log-probabilities, and that every policy runs. The job ends by writing `results_quick_<jobid>.zip` in the project folder.
 
 For a GPU without bfloat16 support (V100, T4), add `VLLM_ARGS="--dtype half"` before `sbatch`.
+
+### Ablation: which planner settings make asking work (about 1–1.5 hours, no physics)
+
+```bash
+CONFIG=configs/ablation sbatch hpc/run.sbatch        # or: CONFIG=configs/ablation bash hpc/run_here.sh
+```
+
+Five planners on the same tasks, one after another on one model server (see `configs/ablation/README.md`). The job writes one zip, `results_ablation_<jobid>.zip`. `CONFIG` may name any folder of configs, or list several configs separated by spaces.
 
 ## 5. Main run (several hours, MuJoCo physics)
 

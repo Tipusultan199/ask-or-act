@@ -51,6 +51,32 @@ def cmd_report(args) -> int:
     return 0
 
 
+def _check_planner_step(cfg, llm, task) -> bool:
+    """One real planner step (propose + score) on a sample scene, with the run's settings."""
+    from .planner import PlanContext, Usage
+    from .prompts import describe_scene
+    from .runner import make_planner
+    from .world.symbolic import SymbolicWorld
+
+    w = SymbolicWorld()
+    w.reset(task.scene, 0)
+    ctx = PlanContext(task.instruction, describe_scene(task.scene, w.state()), [], task.scene.object_ids,
+                      task.scene.zone_ids)
+    usage = Usage()
+    t0 = time.time()
+    so = make_planner(cfg, llm).options(ctx, usage)
+    print(f'planner step on "{task.instruction}": options {[str(a) for a in so.options]}, '
+          f"probabilities {({k: round(v, 3) for k, v in so.probs.items()})}; {usage.calls} calls, "
+          f"{usage.completion_tokens} tokens written, {time.time() - t0:.1f} s")
+    if usage.truncated or usage.think_retries:
+        print(f"NOTE: {usage.truncated} reply cut off at the token limit, {usage.think_retries} asked again "
+              "without reasoning (fine now and then; if it happens often, raise llm.think_max_tokens)")
+    if not so.options:
+        print("PLANNER CHECK FAILED: no options could be read from the model's answer")
+        return False
+    return True
+
+
 # ----------------------------------------------------------------------------- tasks
 
 
@@ -280,6 +306,7 @@ def cmd_check(args) -> int:
             if cfg["llm"]["scoring"] == "logprob" and not reply.top_logprobs:
                 print("WARNING: no log-probabilities returned; set llm.scoring=verbalized or fix the server flags")
                 ok = False
+            ok = _check_planner_step(cfg, llm, task) and ok
         except Exception as err:
             ok = False
             print(f"LLM CHECK FAILED: {err!r}")
@@ -298,23 +325,25 @@ def cmd_pack(args) -> int:
 
     from .config import out_dir_for
 
-    out_dir = args.dir or out_dir_for(_config(args))
-    if not os.path.isdir(out_dir):
-        print(f"no results folder {out_dir}", file=sys.stderr)
+    out_dirs = args.dir or [out_dir_for(_config(args))]
+    missing = [d for d in out_dirs if not os.path.isdir(d)]
+    if missing:
+        print(f"no results folder {', '.join(missing)}", file=sys.stderr)
         return 2
-    name = os.path.basename(os.path.normpath(out_dir))
-    dest = args.zip or f"results_{name}.zip"
-    base = os.path.dirname(os.path.normpath(out_dir))
+    names = [os.path.basename(os.path.normpath(d)) for d in out_dirs]
+    dest = args.zip or f"results_{'+'.join(names)}.zip"
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
-        for root, dirs, files in os.walk(out_dir):
-            dirs[:] = [d for d in dirs if d not in ("parts", "cache")]
-            for f in files:
-                path = os.path.join(root, f)
-                z.write(path, os.path.relpath(path, base))
-        for extra in args.extra:
+        for out_dir in out_dirs:
+            base = os.path.dirname(os.path.normpath(out_dir))
+            for root, dirs, files in os.walk(out_dir):
+                dirs[:] = [d for d in dirs if d not in ("parts", "cache")]
+                for f in files:
+                    path = os.path.join(root, f)
+                    z.write(path, os.path.relpath(path, base))
+        for extra in args.extra:  # logs go next to the first folder's results
             if os.path.isfile(extra):
-                z.write(extra, os.path.join(name, "logs", os.path.basename(extra)))
-    print(f"packed {out_dir} into {dest} ({os.path.getsize(dest) / 1e6:.1f} MB)")
+                z.write(extra, os.path.join(names[0], "logs", os.path.basename(extra)))
+    print(f"packed {', '.join(out_dirs)} into {dest} ({os.path.getsize(dest) / 1e6:.1f} MB)")
     return 0
 
 
@@ -361,7 +390,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("pack", help="zip a results folder to send or download")
     _add_config_args(p)
-    p.add_argument("--dir", help="results folder (default: the config's run.out_dir)")
+    p.add_argument("--dir", action="append", help="results folder (default: the config's run.out_dir); repeatable")
     p.add_argument("--zip", help="zip file to write (default: results_<name>.zip)")
     p.add_argument("--extra", nargs="*", default=[], help="log files to add")
     p.set_defaults(func=cmd_pack)

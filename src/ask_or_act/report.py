@@ -94,6 +94,26 @@ def _fmt(x: float, pct: bool = True) -> str:
     return f"{100 * x:.1f}" if pct else f"{x:.2f}"
 
 
+def _settings_line(out_dir: str) -> str:
+    """The planner settings of the run, from its saved config.yaml."""
+    path = os.path.join(out_dir, "config.yaml")
+    if not os.path.exists(path):
+        return ""
+    import yaml
+
+    with open(path, encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh) or {}
+    lc, ec = cfg.get("llm") or {}, cfg.get("episode") or {}
+    think = ", ".join(lc.get("think") or []) or "none"
+    k = int(lc.get("perm_k", 1) or 1)
+    scoring = lc.get("scoring", "logprob")
+    if k > 1:
+        shuffled = "options rotated, scene shuffled" if lc.get("permute_scene") else "options rotated"
+        scoring += f", averaged over {k} presentations ({shuffled})"
+    dialogue = "yes" if ec.get("dialogue_in_history") else "no"
+    return f"Reasoning for: {think} · scoring: {scoring} · dialogue in the planner's history: {dialogue}"
+
+
 def make_report(out_dir: str) -> dict:
     paths = sorted(glob.glob(os.path.join(out_dir, "episodes", "*.jsonl")))
     by_policy = {os.path.basename(p)[: -len(".jsonl")]: load_jsonl(p) for p in paths}
@@ -131,6 +151,10 @@ def make_report(out_dir: str) -> dict:
     if env:
         md += [f"World: **{env.get('world')}** · planner: **{env.get('llm_backend')}** "
                f"{env.get('llm_model') or ''}".rstrip(), ""]
+    settings = _settings_line(out_dir)
+    if settings:
+        md += [settings, ""]
+    if env:
         if env.get("llm_backend") == "mock":
             md += ["> These numbers come from the MockLLM test double, not a language model. They only show that "
                    "the pipeline works. Do not report them.", ""]

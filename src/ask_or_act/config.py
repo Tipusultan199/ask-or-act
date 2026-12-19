@@ -18,6 +18,11 @@ DEFAULTS: dict = {
         "max_options": 4,
         "top_logprobs": 20,
         "max_tokens": 256,
+        "think": [],  # calls that use the model's reasoning mode: any of propose, act, plan
+        "think_max_tokens": 3072,
+        "think_temperature": 0.6,
+        "perm_k": 1,  # score each step this many times, options rotated, and average
+        "permute_scene": False,  # also shuffle the scene's lists in presentations 2..perm_k
         "cache": True,
         "extra_body": {},
         "chat_template_kwargs": {},
@@ -36,7 +41,7 @@ DEFAULTS: dict = {
         {"threshold": [0.5, 0.7, 0.9]},
         {"conformal": [0.05, 0.1, 0.15, 0.2, 0.25]},
     ],
-    "episode": {"step_factor": 2, "extra_steps": 4, "max_consecutive_questions": 3},
+    "episode": {"step_factor": 2, "extra_steps": 4, "max_consecutive_questions": 3, "dialogue_in_history": False},
     "run": {"workers": 1, "out_dir": "results/{name}"},
 }
 

@@ -1,10 +1,13 @@
 """The agent loop with the MockLLM test double (no GPU). These check behaviour, not results."""
 
+import hashlib
+
 import pytest
 
-from ask_or_act.episode import EpisodeConfig, run_calibration_episode, run_episode
+from ask_or_act.actions import pick_place
+from ask_or_act.episode import EpisodeConfig, _teacher, run_calibration_episode, run_episode
 from ask_or_act.llm.mock import MockLLM
-from ask_or_act.planner import Planner
+from ask_or_act.planner import Planner, StepOptions
 from ask_or_act.policies import PolicySpec, make_policy
 from ask_or_act.tasks import build_suite
 from ask_or_act.world import SymbolicWorld
@@ -89,3 +92,64 @@ def test_calibration_scores():
     assert 0.0 <= r["score"] <= 1.0
     assert r["score"] == pytest.approx(max(r["step_scores"]), abs=1e-6)
     assert len(r["step_scores"]) == task.n_steps + 1  # every pick_place plus the final done()
+
+
+class Spy(MockLLM):
+    """The test double, keeping every prompt it is shown."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.prompts = []
+
+    def chat(self, messages, **kw):
+        self.prompts.append(messages[-1]["content"])
+        return super().chat(messages, **kw)
+
+
+def test_dialogue_stays_out_of_the_planner_history_unless_asked_for():
+    task, spec = first("ambiguous"), PolicySpec("always")
+    for on in (False, True):
+        llm = Spy(seed=0, noise=0.0)
+        r = run_episode(task, SymbolicWorld(), Planner(llm), spec, make_policy(spec), seed=3,
+                        cfg=EpisodeConfig(dialogue_in_history=on))
+        assert r["n_questions"] >= 2 and r["success"]
+        assert any("The robot asked" in p for p in llm.prompts) == on
+
+
+def test_calibration_follows_the_option_a_covered_test_episode_takes():
+    a, b = pick_place("red_cube", "white_tray"), pick_place("blue_cube", "white_tray")
+    c = pick_place("red_cube", "black_mat")
+    so = StepOptions([a, b, c], ["A", "B", "C"], "D", {"A": 0.2, "B": 0.5, "C": 0.3, "D": 0.0}, 1.0)
+    assert _teacher(so, frozenset({a, b})) == b  # the most likely correct option
+    tie = StepOptions([a, b], ["A", "B"], "C", {"A": 0.5, "B": 0.5, "C": 0.0}, 1.0)
+    assert _teacher(tie, frozenset({a, b})) == a  # on a tie the earlier letter, as the user picks
+    assert _teacher(so, frozenset({pick_place("green_cube", "black_mat")})) == pick_place("green_cube", "black_mat")
+
+
+class PromptSeeded(MockLLM):
+    """The test double with its randomness set by the prompt text, as a real model's answer depends on its
+    whole prompt: the same prompt always gets the same answer, and a changed prompt may get another."""
+
+    def chat(self, messages, **kw):
+        self.reseed(int(hashlib.sha256(messages[-1]["content"].encode()).hexdigest()[:8], 16))
+        return super().chat(messages, **kw)
+
+
+def _coverage_mismatches(dialogue: bool, q: float = 0.85, n: int = 40) -> tuple[int, int]:
+    spec, bad, covered = PolicySpec("conformal", 0.1), 0, 0
+    for task in SUITE[:n]:
+        cal = run_calibration_episode(task, SymbolicWorld(), Planner(PromptSeeded(noise=2.0)), seed=5)
+        r = run_episode(task, SymbolicWorld(), Planner(PromptSeeded(noise=2.0)), spec, make_policy(spec, {0.1: q}),
+                        seed=5, cfg=EpisodeConfig(dialogue_in_history=dialogue))
+        bad += r["covered"] != (cal["score"] <= q + 1e-9)
+        covered += r["covered"]
+    return bad, covered
+
+
+def test_test_coverage_matches_the_calibration_score():
+    """A test episode is covered at q_hat exactly when its calibration score is at most q_hat, because
+    calibration and test see the same prompts until the first step that is not covered. With the
+    dialogue in the planner's history the prompts differ and the two disagree (the bug this guards)."""
+    bad, covered = _coverage_mismatches(dialogue=False)
+    assert bad == 0 and 0 < covered < 40
+    assert _coverage_mismatches(dialogue=True)[0] > 0

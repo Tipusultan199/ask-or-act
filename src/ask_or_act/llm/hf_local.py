@@ -28,9 +28,10 @@ class HFLocalClient(LLMClient):
         self.model = AutoModelForCausalLM.from_pretrained(model, device_map=device_map, **{dtype_arg: dtype})
         self.model.eval()
 
-    def _encode(self, messages):
+    def _encode(self, messages, think: bool = False):
+        kw = {**self.kw, "enable_thinking": bool(think)}  # templates without a reasoning mode ignore it
         enc = self.tok.apply_chat_template(
-            messages, add_generation_prompt=True, return_tensors="pt", return_dict=True, **self.kw
+            messages, add_generation_prompt=True, return_tensors="pt", return_dict=True, **kw
         )
         return {k: v.to(self.model.device) for k, v in enc.items()}
 
@@ -43,9 +44,12 @@ class HFLocalClient(LLMClient):
             top[s] = max(top.get(s, float("-inf")), v)
         return top
 
-    def chat(self, messages, *, max_tokens=256, temperature=0.0, logprobs=0, tag="") -> LLMReply:
+    def chat(self, messages, *, max_tokens=256, temperature=0.0, logprobs=0, tag="", think=False,
+             seed=None) -> LLMReply:
         t0 = time.perf_counter()
-        enc = self._encode(messages)
+        enc = self._encode(messages, think)
+        if seed is not None:
+            self.torch.manual_seed(int(seed))
         n_in = int(enc["input_ids"].shape[1])
         with self.torch.no_grad():
             if logprobs and max_tokens <= 1:

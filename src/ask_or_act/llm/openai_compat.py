@@ -40,12 +40,24 @@ class OpenAICompatClient(LLMClient):
         self.extra_body = dict(extra_body or {})
         self.session = requests.Session()
 
-    def chat(self, messages, *, max_tokens=256, temperature=0.0, logprobs=0, tag="") -> LLMReply:
+    def chat(self, messages, *, max_tokens=256, temperature=0.0, logprobs=0, tag="", think=False,
+             seed=None) -> LLMReply:
         body = {"model": self.model, "messages": messages, "max_tokens": int(max_tokens), "temperature": float(temperature)}
         if logprobs:
             body["logprobs"] = True
             body["top_logprobs"] = int(logprobs)
         body.update(self.extra_body)
+        # reasoning on or off for this call only (Qwen3 chat template; other templates ignore it)
+        body["chat_template_kwargs"] = {**(body.get("chat_template_kwargs") or {}), "enable_thinking": bool(think)}
+        if think:
+            # keep the <think> tags in the text even if a tokenizer marks them special, so the answer
+            # can be told apart from drafts written while reasoning (vLLM drops special tokens by default)
+            body.setdefault("skip_special_tokens", False)
+            if temperature > 0:  # the sampling settings Qwen3 recommends for reasoning mode
+                body.setdefault("top_p", 0.95)
+                body.setdefault("top_k", 20)
+        if seed is not None:
+            body["seed"] = int(seed)
         t0 = time.perf_counter()
         data = self._post("/chat/completions", body)
         seconds = time.perf_counter() - t0
@@ -67,6 +79,7 @@ class OpenAICompatClient(LLMClient):
             prompt_tokens=int(usage.get("prompt_tokens") or 0),
             completion_tokens=int(usage.get("completion_tokens") or 0),
             seconds=seconds,
+            finish=str(choice.get("finish_reason") or ""),
         )
 
     def _post(self, path: str, body: dict) -> dict:

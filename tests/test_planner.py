@@ -1,9 +1,14 @@
 import json
 import math
+import random
+import re
+
+import pytest
 
 from ask_or_act.actions import pick_place
 from ask_or_act.llm.base import LLMClient, LLMReply
-from ask_or_act.planner import PlanContext, Planner, Usage, extract_json, extract_list, letter_probs
+from ask_or_act.planner import PlanContext, Planner, Usage, extract_json, extract_list, letter_probs, strip_think
+from ask_or_act.prompts import shuffle_scene
 
 
 class Scripted(LLMClient):
@@ -14,7 +19,7 @@ class Scripted(LLMClient):
         self.supports_logprobs = logprobs
         self.calls = []
 
-    def chat(self, messages, *, max_tokens=256, temperature=0.0, logprobs=0, tag=""):
+    def chat(self, messages, *, max_tokens=256, temperature=0.0, logprobs=0, tag="", think=False, seed=None):
         self.calls.append(tag)
         r = self.replies[tag]
         return r if isinstance(r, LLMReply) else LLMReply(r)
@@ -80,3 +85,85 @@ def test_act_and_plan():
     p = Planner(llm)
     assert p.act(CTX, Usage()) == (None, "Which tray?")
     assert [str(a) for a in p.plan(CTX, Usage())] == ["pick_place(red_cube, white_tray)", "done()"]
+
+
+TWO = json.dumps({"options": ["pick_place(red_cube, white_tray)", "pick_place(red_cube, black_mat)"]})
+SCENE = "Objects:\n- red_cube: red cube, on the table\n- blue_cylinder: blue cylinder, on the table\nPlaces:\n" \
+        "- white_tray: white tray, front left\n- black_mat: black mat, back right\nGripper: empty"
+CTX2 = PlanContext("Put the red cube on the tray.", SCENE, [], ("red_cube", "blue_cylinder"), ("white_tray", "black_mat"))
+
+
+class Picker(LLMClient):
+    """Proposes TWO; when scoring, picks the option whose text contains ``favourite``, or letter A if None."""
+
+    supports_logprobs = True
+
+    def __init__(self, favourite=None):
+        self.favourite = favourite
+        self.scored = []  # the scoring prompts it was shown
+
+    def chat(self, messages, *, max_tokens=256, temperature=0.0, logprobs=0, tag="", think=False, seed=None):
+        prompt = messages[-1]["content"]
+        if tag == "propose":
+            return LLMReply(TWO)
+        self.scored.append(prompt)
+        listed = re.findall(r"^([A-H])\) (.+)$", prompt, re.M)
+        letter = "A" if self.favourite is None else next(k for k, text in listed if self.favourite in text)
+        return LLMReply(letter, top_logprobs={letter: 0.0})
+
+
+def test_rotated_scoring_maps_choices_back_to_options():
+    so = Planner(Picker("black_mat"), perm_k=2).options(CTX2, Usage())  # picks by content: stays sure
+    assert so.probs["B"] == pytest.approx(1.0) and so.probs["A"] == pytest.approx(0.0)
+    assert so.shows == [["B", 1.0], ["B", 1.0]]
+    so = Planner(Picker(None), perm_k=2).options(CTX2, Usage())  # picks by position: spread out
+    assert so.probs["A"] == pytest.approx(0.5) and so.probs["B"] == pytest.approx(0.5)
+    assert so.to_dict()["presentations"] == [["A", 1.0], ["B", 1.0]]
+
+
+def test_scene_shuffle_only_reorders_lines_within_each_list():
+    out = shuffle_scene(SCENE, random.Random(3)).split("\n")
+    assert sorted(out) == sorted(SCENE.split("\n"))
+    assert out[0] == "Objects:" and out[3] == "Places:" and out[-1] == "Gripper: empty"
+    llm = Picker("white_tray")
+    Planner(llm, perm_k=4, permute_scene=True).options(CTX2, Usage())
+    assert SCENE in llm.scored[0]  # presentation 1 is the plain prompt
+    assert len(llm.scored) == 4 and all(p.count("- ") == SCENE.count("- ") + 0 for p in llm.scored[1:])
+
+
+class Thinker(LLMClient):
+    """Proposes with ``think_reply`` when reasoning is on, and with one done() option otherwise."""
+
+    supports_logprobs = True
+
+    def __init__(self, think_reply):
+        self.think_reply = think_reply
+        self.calls = []
+
+    def chat(self, messages, *, max_tokens=256, temperature=0.0, logprobs=0, tag="", think=False, seed=None):
+        self.calls.append((tag, think, temperature, seed is not None))
+        if tag == "propose":
+            if think:
+                return LLMReply(self.think_reply, finish="stop" if "</think>" in self.think_reply else "length")
+            return LLMReply('{"options": ["done()"]}')
+        return LLMReply("A", top_logprobs={"A": 0.0})
+
+
+def test_reasoning_reply_is_read_after_the_reasoning():
+    llm = Thinker('<think>maybe {"options": ["pick_place(red_cube, black_mat)"]}?</think>\n'
+                  '{"options": ["pick_place(red_cube, white_tray)"]}')
+    so = Planner(llm, think=["propose"]).options(CTX, Usage())
+    assert [str(a) for a in so.options] == ["pick_place(red_cube, white_tray)"]
+    assert llm.calls == [("propose", True, 0.6, True), ("choose", False, 0.0, False)]
+
+
+def test_cut_off_reasoning_is_asked_again_without_reasoning():
+    llm = Thinker('<think>they want {"options": ["pick_place(red_cube, black_mat)"]} or')
+    usage = Usage()
+    so = Planner(llm, think=["propose"]).options(CTX, usage)
+    assert [str(a) for a in so.options] == ["done()"]  # the retry, never the draft inside the reasoning
+    assert usage.think_retries == 1 and usage.truncated == 1
+    assert [c[:2] for c in llm.calls] == [("propose", True), ("propose", False), ("choose", False)]
+    assert strip_think("<think>a</think>b") == "b" and strip_think("<think>cut") == "" and strip_think("x") == "x"
+    with pytest.raises(ValueError):
+        Planner(llm, think=["choose"])

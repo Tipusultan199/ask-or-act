@@ -21,8 +21,8 @@ instruction ─► LLM proposes next steps ─► LLM scores them (token log-pro
                            by a person are noticed and fixed)
 ```
 
-* **Planner.** Any chat LLM. It is served by vLLM on a GPU node, or run in-process with transformers. Each step has two calls: *propose* (up to 4 candidate next actions), and *score*, where the probabilities of the option letters are read from the first-token log-probabilities, as in KnowNo (Ren et al., CoRL 2023).
-* **When to ask.** Split conformal prediction is calibrated on held-out tasks. When the prediction set holds one action, the robot acts. When it holds several, the robot asks a multiple-choice question. When it holds only "none of these", the robot asks an open question.
+* **Planner.** Any chat LLM. It is served by vLLM on a GPU node, or run in-process with transformers. Each step has two calls: *propose* (up to 4 candidate next actions, optionally using the model's reasoning mode), and *score*, where the probabilities of the option letters are read from the first-token log-probabilities, as in KnowNo (Ren et al., CoRL 2023). Instruction-tuned models put almost all of that probability on one letter, so the score can be averaged over several presentations of the same step, with the options rotated and the scene listed in another order. A choice that follows the listing order instead of the instruction then shows up as uncertainty.
+* **When to ask.** Split conformal prediction is calibrated on held-out tasks. When the prediction set holds one action, the robot acts. When it holds several, the robot asks a multiple-choice question. When it holds only "none of these", the robot asks an open question. Calibration follows the path a test episode takes while its prediction sets are right, and the planner's prompt holds what was done but not the questions and answers. Calibration and test prompts therefore match, which the coverage guarantee needs (a unit test checks this exactly).
 * **Robot.** robosuite 1.5 / MuJoCo with a Kinova Gen3 and a Robotiq 2F-85 gripper. `pick_place(object, place)` is a scripted operational-space skill: it aligns the gripper to the object, checks the grasp by finger contact and by lifting, and checks where the object comes to rest.
 * **Simulated user.** Knows the hidden goal, and answers questions the way a person would. It never sees the robot's internals.
 
@@ -87,7 +87,7 @@ src/ask_or_act/
   world/                     symbolic world (fast, for tests) and the MuJoCo world (robosuite)
   llm/                       vLLM / OpenAI-compatible client, transformers, response cache, test double
   report.py, video.py        tables, figures, captioned demo videos
-configs/                     smoke (CI), quick and main (cluster)
+configs/                     smoke (CI), quick and main (cluster), ablation/ (which planner settings work)
 hpc/                         environment setup, SLURM jobs, and run_here.sh for GPU machines without SLURM
 ```
 

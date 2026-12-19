@@ -30,7 +30,9 @@ from .world import make_world
 def make_planner(cfg: dict, llm) -> Planner:
     lc = cfg["llm"]
     return Planner(llm, scoring=lc["scoring"], max_options=lc["max_options"],
-                   top_logprobs=lc["top_logprobs"], max_tokens=lc["max_tokens"])
+                   top_logprobs=lc["top_logprobs"], max_tokens=lc["max_tokens"], think=lc.get("think") or (),
+                   think_max_tokens=lc.get("think_max_tokens", 3072), think_temperature=lc.get("think_temperature", 0.6),
+                   perm_k=lc.get("perm_k", 1), permute_scene=lc.get("permute_scene", False))
 
 
 def suites(cfg: dict):

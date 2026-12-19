@@ -9,7 +9,8 @@ The robot can only do these actions:
 - pick_place(OBJECT, PLACE): pick up OBJECT and put it on PLACE.
 - done(): the instruction has been completed.
 - report_infeasible(): the instruction cannot be carried out in this scene.
-Use the exact object and place names from the scene description. Follow the instruction literally and move only the objects it asks for. Check the current scene: a step that was reported as done may have been undone."""
+Use the exact object and place names from the scene description. Follow the instruction literally and move only the objects it asks for. Check the current scene: a step that was reported as done may have been undone.
+done() is right only when every object the instruction asks for is on its place in the current scene."""
 
 
 def describe_scene(scene: Scene, state, ws: Workspace | None = None) -> str:
@@ -32,6 +33,22 @@ def describe_scene(scene: Scene, state, ws: Workspace | None = None) -> str:
         lines.append(f"- {z.id}: {z.display}, {region_name(z.x, z.y, ws)}")
     lines.append(f"Gripper: {'holding ' + state.holding if state.holding else 'empty'}")
     return "\n".join(lines)
+
+
+def shuffle_scene(text: str, rng) -> str:
+    """The same scene description with the lines of each list ("- ...") in a new order."""
+    out: list[str] = []
+    block: list[str] = []
+    for line in [*text.split("\n"), None]:  # None flushes the last list
+        if line is not None and line.startswith("- "):
+            block.append(line)
+            continue
+        rng.shuffle(block)
+        out.extend(block)
+        block = []
+        if line is not None:
+            out.append(line)
+    return "\n".join(out)
 
 
 def context_block(ctx) -> str:

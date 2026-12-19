@@ -1,0 +1,12 @@
+# Ablation 4-plain (see configs/ablation/README.md). Symbolic world, so it takes minutes, not hours.
+name: abl-plain
+world: {type: symbolic, grasp_failure_rate: 0.1}
+llm:
+  backend: vllm
+  model: Qwen/Qwen3-8B
+  scoring: logprob
+  think: []
+  perm_k: 1
+  permute_scene: false
+tasks: {calib: 100, test: 100}
+run: {workers: 24}  # no physics: workers mostly wait for the model, so more than the CPUs is fine

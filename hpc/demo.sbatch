@@ -18,6 +18,7 @@ cd "${SLURM_SUBMIT_DIR:-$PWD}"
 mkdir -p logs
 JOB=${SLURM_JOB_ID:-${JOB:-$(hostname | cut -d. -f1)-$(date +%m%d-%H%M%S)}}
 MODEL=${MODEL:-Qwen/Qwen3-8B}
+CONFIG=${CONFIG:-configs/main.yaml}  # the planner settings; use the config that made RESULTS
 RESULTS=${RESULTS:-results/main}
 POLICY=${POLICY:-conformal@0.1}
 PORT=${PORT:-$((20000 + ${SLURM_JOB_ID:-$RANDOM} % 20000))}
@@ -67,8 +68,8 @@ done
 
 source .venv-sim/bin/activate
 export ASK_OR_ACT_LLM_URL="http://127.0.0.1:$PORT/v1"
-ask-or-act check -c configs/main.yaml --set llm.model="$MODEL" --set world.render=true --render "logs/frame-$JOB.png" --wait 300
-ask-or-act demo -c configs/main.yaml --set llm.model="$MODEL" --set world.render=true \
+ask-or-act check -c "$CONFIG" --set llm.model="$MODEL" --set world.render=true --render "logs/frame-$JOB.png" --wait 300
+ask-or-act demo -c "$CONFIG" --set llm.model="$MODEL" --set world.render=true \
     --results "$RESULTS" --policy "$POLICY" --fps 10 --out "demo_videos_$JOB"
 python - "$JOB" <<'PY'
 import shutil, sys
