@@ -110,7 +110,8 @@ def _settings_line(out_dir: str) -> str:
     if k > 1:
         shuffled = "options rotated, scene shuffled" if lc.get("permute_scene") else "options rotated"
         scoring += f", averaged over {k} presentations ({shuffled})"
-    dialogue = "yes" if ec.get("dialogue_in_history") else "no"
+    # runs saved before this option existed always put the dialogue in the history
+    dialogue = "yes" if ec.get("dialogue_in_history", True) else "no"
     return f"Reasoning for: {think} · scoring: {scoring} · dialogue in the planner's history: {dialogue}"
 
 
