@@ -50,6 +50,8 @@ squeue -u $USER              # is it running?
 tail -f logs/ask-or-act-*.out
 ```
 
+Always submit from the project folder (`ask-or-act-main`): the job finds its files from there.
+
 This checks that the model server starts, that it returns log-probabilities, and that every policy runs. The job ends by writing `results_quick_<jobid>.zip` in the project folder.
 
 For a GPU without bfloat16 support (V100, T4), add `VLLM_ARGS="--dtype half"` before `sbatch`.
@@ -89,5 +91,6 @@ In OnDemand, open **Files**, select the `results_*.zip` and `demo_videos_*.zip` 
 
 * **The check says there are no log-probabilities.** The server ignored `logprobs`. Make sure the server is vLLM, or run with `--set llm.scoring=verbalized`, which asks the model for its probabilities as JSON (a weaker baseline).
 * **`CUDA out of memory` in `logs/vllm-*.log`.** Lower `--max-model-len` to 4096 in the sbatch file, or use a smaller model (`MODEL=Qwen/Qwen3-4B`).
-* **The compute node has no internet.** Run `bash hpc/setup_env.sh` on the login node first, so the weights are already in `hf_cache`. Then set `HF_HUB_OFFLINE=1` in the sbatch file.
+* **The job vanishes from `squeue` at once and writes no log.** SLURM could not open its log file. Make sure the `logs` folder exists in the project folder (`mkdir -p logs`), and that you submitted from the project folder.
+* **The compute node has no internet.** That is fine: the jobs run offline (`HF_HUB_OFFLINE=1`) and use the weights that `hpc/setup_env.sh` downloaded on the login node. To try another model, download it first on the login node: `HF_HOME=$PWD/hf_cache .venv-vllm/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3-14B')"`.
 * **The job is slow.** Each worker process runs its own MuJoCo simulation. Use more CPU cores per job (`--cpus-per-task`); the run uses all of them but two.

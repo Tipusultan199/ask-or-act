@@ -17,6 +17,8 @@ artifacts/
 cache/
 *.log
 slurm-*.out
+logs/*
+!logs/.gitkeep
 
 # model weights and data never go into git
 *.pt

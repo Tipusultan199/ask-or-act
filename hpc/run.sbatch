@@ -5,6 +5,7 @@
 #SBATCH --mem=64G
 #SBATCH --time=12:00:00
 #SBATCH --output=logs/%x-%j.out
+# (SLURM does not create logs/: it comes with the code, and hpc/setup_env.sh makes it too)
 # If your cluster needs them, remove one "#" from these lines and fill them in:
 ##SBATCH --partition=gpu
 ##SBATCH --account=your_account
@@ -29,13 +30,15 @@ MODEL=${MODEL:-Qwen/Qwen3-8B}
 PORT=${PORT:-$((20000 + ${SLURM_JOB_ID:-0} % 20000))}
 WORKERS=${WORKERS:-$(( ${SLURM_CPUS_PER_TASK:-8} - 2 ))}
 export HF_HOME=${HF_HOME:-$PWD/hf_cache}
+export HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-1}  # use the weights hpc/setup_env.sh downloaded; no internet needed
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 export MUJOCO_GL=${MUJOCO_GL:-egl}
 
 echo "job $JOB on $(hostname) at $(date): $CONFIG, model $MODEL, $WORKERS workers"
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv || true
 
-.venv-vllm/bin/vllm serve "$MODEL" --port "$PORT" --max-model-len 8192 --max-logprobs 20 \
+# --host 127.0.0.1: the model server is not reachable from other machines on the cluster network
+.venv-vllm/bin/vllm serve "$MODEL" --host 127.0.0.1 --port "$PORT" --max-model-len 8192 --max-logprobs 20 \
     --gpu-memory-utilization 0.90 ${VLLM_ARGS:-} > "logs/vllm-$JOB.log" 2>&1 &
 VLLM_PID=$!
 trap 'kill $VLLM_PID 2>/dev/null || true' EXIT

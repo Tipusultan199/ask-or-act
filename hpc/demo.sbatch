@@ -5,6 +5,7 @@
 #SBATCH --mem=32G
 #SBATCH --time=02:00:00
 #SBATCH --output=logs/%x-%j.out
+# (SLURM does not create logs/: it comes with the code, and hpc/setup_env.sh makes it too)
 ##SBATCH --partition=gpu
 ##SBATCH --account=your_account
 #
@@ -21,9 +22,11 @@ RESULTS=${RESULTS:-results/main}
 POLICY=${POLICY:-conformal@0.1}
 PORT=${PORT:-$((20000 + ${SLURM_JOB_ID:-0} % 20000))}
 export HF_HOME=${HF_HOME:-$PWD/hf_cache}
+export HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-1}  # use the weights hpc/setup_env.sh downloaded; no internet needed
 export MUJOCO_GL=${MUJOCO_GL:-egl}
 
-.venv-vllm/bin/vllm serve "$MODEL" --port "$PORT" --max-model-len 8192 --max-logprobs 20 \
+# --host 127.0.0.1: the model server is not reachable from other machines on the cluster network
+.venv-vllm/bin/vllm serve "$MODEL" --host 127.0.0.1 --port "$PORT" --max-model-len 8192 --max-logprobs 20 \
     --gpu-memory-utilization 0.90 ${VLLM_ARGS:-} > "logs/vllm-$JOB.log" 2>&1 &
 VLLM_PID=$!
 trap 'kill $VLLM_PID 2>/dev/null || true' EXIT

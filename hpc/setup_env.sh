@@ -12,6 +12,7 @@
 #          VLLM_SPEC="vllm==0.11.0" bash hpc/setup_env.sh  # pin vLLM if the newest one needs a newer driver
 set -euo pipefail
 cd "$(dirname "$0")/.."
+mkdir -p logs  # SLURM writes the job logs here and does not create the folder itself
 PYTHON=${PYTHON:-python3}
 MODEL=${MODEL:-Qwen/Qwen3-8B}
 export HF_HOME=${HF_HOME:-$PWD/hf_cache}
