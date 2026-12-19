@@ -37,5 +37,7 @@ echo "== 3/3 model weights ($MODEL into $HF_HOME)"
 .venv-vllm/bin/python -c "from huggingface_hub import snapshot_download; print(snapshot_download('$MODEL'))"
 
 echo
-echo "Setup done. Next: a quick run (about 1 hour):  CONFIG=configs/quick.yaml sbatch hpc/run.sbatch"
-echo "See docs/HPC.md for the partition line and for checking on the job."
+echo "Setup done. Next, a quick run (about 1 hour):"
+echo "  on a GPU machine without SLURM:  CONFIG=configs/quick.yaml bash hpc/run_here.sh"
+echo "  on a SLURM cluster:              CONFIG=configs/quick.yaml sbatch hpc/run.sbatch   (set the partition first)"
+echo "See docs/HPC.md."
