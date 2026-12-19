@@ -10,3 +10,4 @@ llm:
   permute_scene: true
 tasks: {calib: 100, test: 100}
 run: {workers: 24}  # no physics: workers mostly wait for the model, so more than the CPUs is fine
+episode: {report_disturbances: false}  # as run on 2026-12-19, before a moved object was reported

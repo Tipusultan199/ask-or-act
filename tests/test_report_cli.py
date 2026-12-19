@@ -31,13 +31,14 @@ def test_summarize_skips_errors():
 
 def test_settings_line_reads_old_and_new_configs(tmp_path):
     (tmp_path / "config.yaml").write_text("llm:\n  scoring: logprob\nepisode:\n  max_steps: 12\n")
-    assert _settings_line(str(tmp_path)).endswith("dialogue in the planner's history: yes")  # older runs
+    old = _settings_line(str(tmp_path))  # a run from before these options: what that code did
+    assert "dialogue in the planner's history: yes" in old and old.endswith("moved back reported: no")
     (tmp_path / "config.yaml").write_text(
         "llm:\n  scoring: logprob\n  think: [propose]\n  perm_k: 4\n  permute_scene: true\n"
-        "episode:\n  dialogue_in_history: false\n")
+        "episode:\n  dialogue_in_history: false\n  report_disturbances: true\n")
     line = _settings_line(str(tmp_path))
     assert line.startswith("Reasoning for: propose · scoring: logprob, averaged over 4 presentations")
-    assert line.endswith("dialogue in the planner's history: no")
+    assert "dialogue in the planner's history: no" in line and line.endswith("moved back reported: yes")
 
 
 def test_cli_tasks_and_run(tmp_path, capsys):

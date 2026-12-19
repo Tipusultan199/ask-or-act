@@ -1,10 +1,13 @@
 # The main experiment: language model served by vLLM, MuJoCo physics (Kinova Gen3 + Robotiq 2F-85).
+# Planner settings chosen with configs/ablation: reasoning on, letter scores averaged over 4 presentations.
 name: main
 world: {type: robosuite, render: false}
 llm:
   backend: vllm
   model: Qwen/Qwen3-8B
   scoring: logprob
-  extra_body: {chat_template_kwargs: {enable_thinking: false}}
+  think: [propose, act, plan]
+  perm_k: 4
+  permute_scene: true
 tasks: {calib: 200, test: 200}
 run: {workers: 14}

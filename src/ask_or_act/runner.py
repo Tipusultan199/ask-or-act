@@ -158,19 +158,49 @@ def environment_info(cfg: dict) -> dict:
     return info
 
 
+# Bump when a code change makes earlier results incomparable, so that a results folder written by older
+# code is set aside instead of resumed. 2 (2026-12-19): calibration follows the path a test episode takes.
+PROTOCOL = 2
+
+
+def _settings(cfg: dict) -> dict:
+    """What decides a run's results: everything except where it writes and how many workers it uses."""
+    return {k: v for k, v in cfg.items() if k not in ("run", "protocol")}
+
+
+def set_aside_if_different(cfg: dict, out_dir: str) -> str | None:
+    """A results folder is resumed only by a run with the same settings and code. Any other is renamed
+    to <folder>.prev-<time>, so its episodes are never mixed with new ones. Returns the new name."""
+    path = os.path.join(out_dir, "config.yaml")
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as fh:
+        old = yaml.safe_load(fh) or {}
+    if old.get("protocol") == PROTOCOL and _settings(old) == _settings(cfg):
+        return None
+    dest = f"{os.path.normpath(out_dir)}.prev-{time.strftime('%m%d-%H%M%S')}"
+    os.rename(out_dir, dest)
+    print(f"{out_dir} holds a run with other settings or from older code: moved it to {dest}", flush=True)
+    return dest
+
+
 def run_experiment(cfg: dict, out_dir: str, workers: int = 1, stages=("calibrate", "test", "report"),
                    limit: int | None = None) -> dict:
+    runs = "calibrate" in stages or "test" in stages  # writes episodes (not only the report)
+    if runs:
+        set_aside_if_different(cfg, out_dir)
     os.makedirs(out_dir, exist_ok=True)
-    with open(os.path.join(out_dir, "config.yaml"), "w", encoding="utf-8") as fh:
-        yaml.safe_dump(cfg, fh, sort_keys=False)
-    with open(os.path.join(out_dir, "environment.json"), "w", encoding="utf-8") as fh:
-        json.dump(environment_info(cfg), fh, indent=2)
     calib, test = suites(cfg)
     if limit:
         calib, test = calib[:limit], test[:limit]
-    with open(os.path.join(out_dir, "tasks_test.jsonl"), "w", encoding="utf-8") as fh:
-        for t in test:
-            fh.write(json.dumps(task_to_dict(t)) + "\n")
+    if runs:
+        with open(os.path.join(out_dir, "config.yaml"), "w", encoding="utf-8") as fh:
+            yaml.safe_dump({**cfg, "protocol": PROTOCOL}, fh, sort_keys=False)
+        with open(os.path.join(out_dir, "environment.json"), "w", encoding="utf-8") as fh:
+            json.dump(environment_info(cfg), fh, indent=2)
+        with open(os.path.join(out_dir, "tasks_test.jsonl"), "w", encoding="utf-8") as fh:
+            for t in test:
+                fh.write(json.dumps(task_to_dict(t)) + "\n")
     specs = parse_policy_specs(cfg["policies"])
     epsilons = [s.param for s in specs if s.kind == "conformal"]
     summary: dict = {"out_dir": out_dir}

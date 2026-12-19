@@ -29,14 +29,18 @@ class EpisodeConfig:
     # Off by default: the planner sees only what was done, as in calibration. With the dialogue in the
     # history, test prompts differ from calibration prompts and the coverage guarantee no longer holds.
     dialogue_in_history: bool = False
+    # After a person moves a placed object back, the next line of the history says so, as a camera check
+    # after each action would. Off: the planner has to notice the change in the scene list by itself.
+    report_disturbances: bool = True
 
 
 class _Tracker:
     """Book-keeping shared by the test and calibration loops."""
 
-    def __init__(self, task: Task, world: World, llm):
+    def __init__(self, task: Task, world: World, llm, report_disturbances: bool = True):
         self.task = task
         self.world = world
+        self.report_disturbances = report_disturbances
         self.goal_ids = list(range(len(task.goals)))  # goals the planner could infer from its prompt
         self.told_ids = list(self.goal_ids)  # goals still possible given everything the user has said
         self.picks = 0
@@ -68,7 +72,10 @@ class _Tracker:
             self.goal_ids = filter_goals(self.task, self.goal_ids, action, zone_of)
             self.told_ids = filter_goals(self.task, self.told_ids, action, zone_of)
             if any(p.kind == "displace" and p.after == nxt for p in self.task.perturbations):
-                self.events.append({"pick": nxt, "kind": "displace", "what": self.world.displace(action.obj)})
+                what = self.world.displace(action.obj)
+                self.events.append({"pick": nxt, "kind": "displace", "what": what})
+                if self.report_disturbances:
+                    history.append(f"observed: {what}.")
         return {"success": result.success, "message": result.message, "sim_steps": result.sim_steps,
                 "sim_seconds": round(sim_s, 3), "drop": drop}
 
@@ -116,7 +123,7 @@ def run_episode(task: Task, world: World, planner: Planner, spec: PolicySpec, po
     t_start = time.perf_counter()
     emit("start", {"instruction": task.instruction})
     world.reset(task.scene, seed)
-    tr = _Tracker(task, world, planner.llm)
+    tr = _Tracker(task, world, planner.llm, cfg.report_disturbances)
     if tr.mock is not None:
         tr.mock.reseed(seed)
     user = SimulatedUser(task)
@@ -273,7 +280,7 @@ def run_calibration_episode(task: Task, world: World, planner: Planner, seed: in
 
     cfg = cfg or EpisodeConfig()
     world.reset(task.scene, seed)
-    tr = _Tracker(task, world, planner.llm)
+    tr = _Tracker(task, world, planner.llm, cfg.report_disturbances)
     if tr.mock is not None:
         tr.mock.reseed(seed)
     usage = Usage()

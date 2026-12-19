@@ -2,8 +2,10 @@ import csv
 import json
 import os
 
+import yaml
+
 from ask_or_act.config import load_config
-from ask_or_act.runner import run_experiment
+from ask_or_act.runner import PROTOCOL, run_experiment
 
 
 def small_cfg(**over):
@@ -40,3 +42,22 @@ def test_two_workers_match_one(tmp_path):
         rb = [json.loads(x) for x in open(tmp_path / "b" / "episodes" / f"{tag}.jsonl", encoding="utf-8")]
         assert [(r["task_id"], r["success"], r["n_questions"]) for r in ra] == \
             [(r["task_id"], r["success"], r["n_questions"]) for r in rb]
+
+
+def test_a_results_folder_from_other_settings_or_older_code_is_set_aside(tmp_path):
+    out = str(tmp_path / "run")
+    run_experiment(small_cfg(), out, workers=1, stages=("calibrate",))
+    other = small_cfg()
+    other["episode"]["report_disturbances"] = False
+    run_experiment(other, out, workers=2, stages=("calibrate",))  # other settings: start fresh
+    moved = [p for p in os.listdir(tmp_path) if p.startswith("run.prev-")]
+    assert len(moved) == 1 and os.path.exists(tmp_path / moved[0] / "calibration.jsonl")
+    saved = yaml.safe_load(open(os.path.join(out, "config.yaml"), encoding="utf-8"))
+    assert saved["episode"]["report_disturbances"] is False and saved["protocol"] == PROTOCOL
+    run_experiment(other, out, workers=1, stages=("calibrate",))  # same settings, other workers: resume
+    assert len([p for p in os.listdir(tmp_path) if p.startswith("run.prev-")]) == 1
+    old = tmp_path / "old"  # written by code from before PROTOCOL existed
+    old.mkdir()
+    (old / "config.yaml").write_text(yaml.safe_dump(small_cfg()), encoding="utf-8")
+    run_experiment(small_cfg(), str(old), workers=1, stages=("calibrate",))
+    assert any(p.startswith("old.prev-") for p in os.listdir(tmp_path))

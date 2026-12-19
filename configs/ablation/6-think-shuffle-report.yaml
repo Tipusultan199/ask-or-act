@@ -1,0 +1,14 @@
+# Ablation 6-think-shuffle-report (see configs/ablation/README.md): 1-think-shuffle, with a placed object
+# that a person moves back reported in the history. Symbolic world, so it takes minutes, not hours.
+name: abl-think-shuffle-report
+world: {type: symbolic, grasp_failure_rate: 0.1}
+llm:
+  backend: vllm
+  model: Qwen/Qwen3-8B
+  scoring: logprob
+  think: [propose, act, plan]
+  perm_k: 4
+  permute_scene: true
+tasks: {calib: 100, test: 100}
+run: {workers: 24}  # no physics: workers mostly wait for the model, so more than the CPUs is fine
+episode: {report_disturbances: true}

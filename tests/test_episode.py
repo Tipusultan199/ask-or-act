@@ -116,6 +116,19 @@ def test_dialogue_stays_out_of_the_planner_history_unless_asked_for():
         assert any("The robot asked" in p for p in llm.prompts) == on
 
 
+def test_an_object_moved_back_is_reported_in_test_and_calibration_unless_switched_off():
+    task, spec = next(t for t in SUITE if t.template.endswith("+displace")), PolicySpec("never")
+    for on in (True, False):
+        llm = Spy(seed=0, noise=0.0)
+        r = run_episode(task, SymbolicWorld(), Planner(llm), spec, make_policy(spec), seed=3,
+                        cfg=EpisodeConfig(report_disturbances=on))
+        assert r["success"] and r["perturbation_events"][0]["kind"] == "displace"
+        assert any("observed: a person moved the" in p for p in llm.prompts) == on
+        llm = Spy(seed=0, noise=0.0)
+        run_calibration_episode(task, SymbolicWorld(), Planner(llm), seed=3, cfg=EpisodeConfig(report_disturbances=on))
+        assert any("observed: a person moved the" in p for p in llm.prompts) == on
+
+
 def test_calibration_follows_the_option_a_covered_test_episode_takes():
     a, b = pick_place("red_cube", "white_tray"), pick_place("blue_cube", "white_tray")
     c = pick_place("red_cube", "black_mat")

@@ -43,7 +43,7 @@ After the setup, one command starts a run in the background. You can close the b
 
 ```bash
 CONFIG=configs/quick.yaml bash hpc/run_here.sh   # quick run without physics, about 1 hour
-CONFIG=configs/ablation bash hpc/run_here.sh     # five planner settings without physics, one zip
+CONFIG=configs/ablation bash hpc/run_here.sh     # six planner settings without physics, one zip
 bash hpc/run_here.sh                             # main run with MuJoCo physics, a few hours
 bash hpc/run_here.sh hpc/demo.sbatch             # demo videos, after the main run
 ```
@@ -76,13 +76,15 @@ This checks that the model server starts, that it returns log-probabilities, and
 
 For a GPU without bfloat16 support (V100, T4), add `VLLM_ARGS="--dtype half"` before `sbatch`.
 
-### Ablation: which planner settings make asking work (about 1–1.5 hours, no physics)
+### Ablation: which planner settings make asking work (about an hour on one H100, no physics)
 
 ```bash
 CONFIG=configs/ablation sbatch hpc/run.sbatch        # or: CONFIG=configs/ablation bash hpc/run_here.sh
 ```
 
-Five planners on the same tasks, one after another on one model server (see `configs/ablation/README.md`). The job writes one zip, `results_ablation_<jobid>.zip`. `CONFIG` may name any folder of configs, or list several configs separated by spaces.
+Six planners on the same tasks, one after another on one model server (see `configs/ablation/README.md`). The job writes one zip, `results_ablation_<jobid>.zip`. `CONFIG` may name any folder of configs, one config, or several configs separated by spaces.
+
+A run resumes its results folder only when the settings match. If `results/<name>` holds a run with other settings, or one from an older version of the code, it is renamed to `results/<name>.prev-<time>` and the run starts fresh.
 
 ## 5. Main run (several hours, MuJoCo physics)
 
@@ -90,7 +92,7 @@ Five planners on the same tasks, one after another on one model server (see `con
 sbatch hpc/run.sbatch
 ```
 
-If the job hits its time limit or is preempted, submit the same command again. Finished episodes are kept, and the run continues where it stopped. The job writes `results_main_<jobid>.zip`.
+It uses the planner settings the ablation chose (reasoning on, letter scores averaged over 4 presentations; see `configs/main.yaml`). If the job hits its time limit or is preempted, submit the same command again. Finished episodes are kept, and the run continues where it stopped. The job writes `results_main_<jobid>.zip`.
 
 ## 6. Demo videos (after the main run)
 

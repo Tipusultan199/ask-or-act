@@ -41,7 +41,8 @@ DEFAULTS: dict = {
         {"threshold": [0.5, 0.7, 0.9]},
         {"conformal": [0.05, 0.1, 0.15, 0.2, 0.25]},
     ],
-    "episode": {"step_factor": 2, "extra_steps": 4, "max_consecutive_questions": 3, "dialogue_in_history": False},
+    "episode": {"step_factor": 2, "extra_steps": 4, "max_consecutive_questions": 3, "dialogue_in_history": False,
+                "report_disturbances": True},
     "run": {"workers": 1, "out_dir": "results/{name}"},
 }
 
