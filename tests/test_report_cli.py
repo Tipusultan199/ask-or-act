@@ -14,6 +14,11 @@ def test_wilson_interval():
     lo, hi = wilson(8, 10)
     assert 0.44 < lo < 0.5 and 0.94 < hi < 0.97
     assert wilson(0, 0) != wilson(0, 0)  # NaN
+    for n in range(1, 400):  # the interval always contains p, even at 0% and 100%
+        assert wilson(n, n)[1] == 1.0 and wilson(0, n)[0] == 0.0
+        for k in (1, n // 2, n - 1):
+            lo, hi = wilson(k, n)
+            assert lo <= k / n <= hi
 
 
 def test_summarize_skips_errors():

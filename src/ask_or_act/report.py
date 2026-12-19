@@ -40,7 +40,9 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     denom = 1 + z * z / n
     centre = (p + z * z / (2 * n)) / denom
     half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
-    return max(0.0, centre - half), min(1.0, centre + half)
+    # At k == 0 or k == n, rounding can leave a bound just inside p (0.9999999999999999
+    # instead of 1.0), which makes the error bars negative, so the interval must contain p.
+    return max(0.0, min(p, centre - half)), min(1.0, max(p, centre + half))
 
 
 def _mean(xs) -> float:
@@ -234,8 +236,8 @@ def _figures(out_dir, tags, overall, family, qhat) -> list[str]:
             lo, hi = wilson(k, len(recs))
             p = k / len(recs) if recs else float("nan")
             ys.append(100 * p)
-            err_lo.append(100 * (p - lo))
-            err_hi.append(100 * (hi - p))
+            err_lo.append(max(0.0, 100 * (p - lo)))
+            err_hi.append(max(0.0, 100 * (hi - p)))
         ax.errorbar(xs, ys, yerr=[err_lo, err_hi], color=SERIES[0], linewidth=2, marker="o", markersize=7,
                     markeredgecolor="white", markeredgewidth=1.5, capsize=3, zorder=3,
                     label="Measured on test tasks (95% CI)")
