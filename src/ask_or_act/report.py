@@ -150,7 +150,7 @@ def make_report(out_dir: str) -> dict:
         md += ["", f"Conformal calibration on {qhat.get('n_calibration')} tasks:", "",
                "| epsilon | target coverage | q_hat | coverage on calibration set |", "|---:|---:|---:|---:|"]
         for eps, row in qhat.get("levels", {}).items():
-            md.append(f"| {eps} | {100 * (1 - float(eps)):.0f}% | {row['qhat']:.3f} | {100 * row['calib_coverage']:.1f}% |")
+            md.append(f"| {eps} | {100 * (1 - float(eps)):.0f}% | {row['qhat']:.6f} | {100 * row['calib_coverage']:.1f}% |")
     errors = sum(s["errors"] for s in overall.values())
     if errors:
         md += ["", f"{errors} episodes ended with an error and are excluded (see `episodes/*.jsonl`)."]
@@ -243,7 +243,7 @@ def _figures(out_dir, tags, overall, family, qhat) -> list[str]:
                     label="Measured on test tasks (95% CI)")
         ax.set_xlabel("Target coverage 1 \u2212 \u03b5 (%)")
         ax.set_ylabel("Test tasks where every step was covered (%)")
-        ax.set_title("Calibration holds on unseen tasks", loc="left")
+        ax.set_title("Coverage on unseen test tasks", loc="left")
         finite = [v for v in [*xs, *(y - e for y, e in zip(ys, err_lo))] if v == v]
         lo_axis = 5 * math.floor((min(finite) - 2) / 5) if finite else 50
         ax.set_xlim(lo_axis, 100.5)
