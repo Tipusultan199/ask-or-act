@@ -13,6 +13,10 @@
 #   sbatch hpc/demo.sbatch                                  on a SLURM cluster
 #   bash hpc/run_here.sh hpc/demo.sbatch                    on a GPU machine without SLURM
 #   RESULTS=results/main POLICY=conformal@0.1 sbatch hpc/demo.sbatch
+# DEMO_ARGS adds options to `ask-or-act demo`. To film chosen test episodes of the main run exactly as
+# they happened (same model replies, same physics), name them and replay the run's saved replies:
+#   DEMO_ARGS="--split test --task test-ambiguous-0000,test-perturbed-0000 --replay results/main" \
+#       bash hpc/run_here.sh hpc/demo.sbatch
 # The whole script is one { ... } block: bash reads all of it before running any of it, so replacing
 # this file (an update in a shared home folder) cannot change or stop a run that has already started.
 {
@@ -73,7 +77,7 @@ source .venv-sim/bin/activate
 export ASK_OR_ACT_LLM_URL="http://127.0.0.1:$PORT/v1"
 ask-or-act check -c "$CONFIG" --set llm.model="$MODEL" --set world.render=true --render "logs/frame-$JOB.png" --wait 300
 ask-or-act demo -c "$CONFIG" --set llm.model="$MODEL" --set world.render=true \
-    --results "$RESULTS" --policy "$POLICY" --fps 10 --out "demo_videos_$JOB"
+    --results "$RESULTS" --policy "$POLICY" --fps 10 --out "demo_videos_$JOB" ${DEMO_ARGS:-}
 python - "$JOB" <<'PY'
 import shutil, sys
 print(shutil.make_archive(f"demo_videos_{sys.argv[1]}", "zip", f"demo_videos_{sys.argv[1]}"))

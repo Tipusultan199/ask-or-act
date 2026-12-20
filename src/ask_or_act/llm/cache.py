@@ -31,6 +31,20 @@ class CachedLLM(LLMClient):
                     except (json.JSONDecodeError, KeyError):
                         continue  # a half-written last line after a crash
 
+    def preload(self, path: str) -> int:
+        """Add the replies in another cache file (a finished run's, say) without writing to that file, so
+        an episode of that run can be replayed exactly. Returns the number of replies read."""
+        n = 0
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    row = json.loads(line)
+                    self._mem.setdefault(row["key"], row["reply"])
+                    n += 1
+                except (json.JSONDecodeError, KeyError):
+                    continue
+        return n
+
     def _key(self, messages, max_tokens, logprobs, temperature=0.0, think=False, seed=None) -> str:
         req = {"model": self.inner.name, "messages": messages, "max_tokens": max_tokens, "logprobs": logprobs}
         if temperature > 0 or think or seed is not None:  # older cache files hold greedy replies under the short key

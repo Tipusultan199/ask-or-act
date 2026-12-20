@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import re
@@ -169,6 +170,17 @@ def _why(data: dict, spec, decision: str) -> str | None:
     return text
 
 
+def _ending(data: dict, task) -> str:
+    """The last caption of a demo video: whether the task was done, in words."""
+    if data["success"]:
+        return "Task complete." if task.feasible else "Correct: this task cannot be done here, so the robot said so."
+    why = {"done": "the robot stopped before the goal was reached",
+           "infeasible": "the robot said the task cannot be done, but it can",
+           "max_steps": "the robot ran out of steps", "stuck": "too many questions in a row",
+           "plan_ended": "the plan ended before the goal was reached"}
+    return f"Task not completed: {why.get(data['terminated'], data['terminated'])}."
+
+
 def cmd_demo(args) -> int:
     from .episode import EpisodeConfig, run_episode
     from .llm import make_llm
@@ -179,20 +191,46 @@ def cmd_demo(args) -> int:
     from .world import make_world
 
     cfg = _config(args)
-    suite = build_suite("demo", args.pool, cfg["tasks"]["mix"], cfg["seed"])
+    # a task's id fixes the task (it does not depend on the suite size), so a test task here is the
+    # same task the experiment ran
+    n = cfg["tasks"][args.split] if args.split in ("calib", "test") else args.pool
+    suite = build_suite(args.split, n, cfg["tasks"]["mix"], cfg["seed"])
     if args.task:
-        tasks = [t for t in suite if t.task_id == args.task]
-        if not tasks:
-            print(f"no task {args.task!r}; try `ask-or-act tasks --split demo --n {args.pool}`", file=sys.stderr)
+        by_id = {t.task_id: t for t in suite}
+        want = [w.strip() for w in args.task.split(",") if w.strip()]
+        missing = [w for w in want if w not in by_id]
+        if missing:
+            print(f"no task {missing[0]!r}; try `ask-or-act tasks --split {args.split} --n {n}`", file=sys.stderr)
             return 2
+        tasks = [by_id[w] for w in want]
     else:
         fams = [args.family] if args.family else list(FAMILIES)
         tasks = [next(t for t in suite if t.family == f) for f in fams if any(t.family == f for t in suite)]
+    if args.results and args.split == "test":
+        ran_path = os.path.join(args.results, "tasks_test.jsonl")
+        if os.path.exists(ran_path):
+            with open(ran_path, encoding="utf-8") as fh:
+                ran = {d["task_id"]: d["instruction"] for d in map(json.loads, fh)}
+            for t in tasks:
+                if t.task_id in ran and ran[t.task_id] != t.instruction:
+                    print(f"WARNING: {t.task_id} is not the task {ran_path} ran (other config or seed?)",
+                          file=sys.stderr)
     spec = parse_policy_specs([args.policy])[0]
     out_dir = args.out
     os.makedirs(out_dir, exist_ok=True)
     world = make_world(cfg)
     llm = make_llm(cfg, worker_id=0, out_dir=out_dir)
+    if args.replay:
+        files = sorted(glob.glob(os.path.join(args.replay, "cache", "llm_w*.jsonl")))
+        if not hasattr(llm, "preload"):
+            print("WARNING: --replay needs the reply cache (llm.cache: true); the model is asked again",
+                  file=sys.stderr)
+        elif not files:
+            print(f"WARNING: no saved model replies in {args.replay}/cache; the model is asked again",
+                  file=sys.stderr)
+        else:
+            n_replies = sum(llm.preload(f) for f in files)
+            print(f"replaying: {n_replies} model replies from {len(files)} files in {args.replay}/cache")
     planner = make_planner(cfg, llm)
     qhat = _qhat_for(args, cfg, spec, world, planner)
     policy = make_policy(spec, qhat)
@@ -206,9 +244,10 @@ def cmd_demo(args) -> int:
         state = {"lines": [f"Task: {task.instruction}"]}
 
         def on_frame(frame, rec=rec, last=last):
+            first = last["frame"] is None
             last["frame"] = frame
-            if rec is not None:
-                rec.add(frame, repeat=hold)
+            if rec is not None:  # hold the first frame so the task can be read before the robot moves
+                rec.add(frame, repeat=max(hold, 2 * args.fps) if first else hold)
 
         def on_event(kind, data, rec=rec, last=last, state=state, task=task):
             head = f"Task: {task.instruction}"
@@ -224,15 +263,19 @@ def cmd_demo(args) -> int:
                 print(f"  robot acts: {data['action']}")
             elif kind == "result":
                 state["lines"] = [head, ("Done: " if data["success"] else "Problem: ") + data["message"] + "."]
-                print(f"  result:     {data['message']}")
+                if data.get("moved"):
+                    state["lines"].append(f"Then {data['moved']}.")
+                print(f"  result:     {data['message']}" + (f"; then {data['moved']}" if data.get("moved") else ""))
             elif kind == "end":
-                state["lines"] = [head, "Task complete." if data["success"] else f"Episode ended ({data['terminated']})."]
+                state["lines"] = [head, _ending(data, task)]
             elif kind == "plan":
                 state["lines"] = [head, "Plan: " + ", ".join(data["plan"])]
             if rec is not None:
                 rec.set_caption(*state["lines"])
-                if kind in ("question", "result", "end", "plan") and last["frame"] is not None:
-                    rec.add(last["frame"], repeat=int(args.fps * (2.5 if kind == "question" else 1.2)))
+                stop = kind == "action" and data.get("action") in ("done()", "report_infeasible()")
+                if (kind in ("question", "result", "end", "plan") or stop) and last["frame"] is not None:
+                    long = kind in ("question", "end") or stop or (kind == "result" and data.get("moved"))
+                    rec.add(last["frame"], repeat=int(args.fps * (2.5 if long else 1.2)))
 
         if rec is not None:
             rec.set_caption(*state["lines"])
@@ -377,7 +420,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("demo", help="run a few episodes and record videos with captions")
     _add_config_args(p)
     p.add_argument("--policy", default="conformal@0.1")
-    p.add_argument("--task", help="a task id from `ask-or-act tasks --split demo`")
+    p.add_argument("--task", help="task ids, comma-separated, from `ask-or-act tasks --split <split>`")
+    p.add_argument("--split", default="demo", choices=["demo", "test", "calib"],
+                   help="where --task (or the one task per family) comes from")
+    p.add_argument("--replay", help="results folder whose saved model replies to reuse, so a test "
+                   "episode of that run plays out the same way")
     p.add_argument("--family", choices=["multi", "ambiguous", "perturbed", "infeasible"])
     p.add_argument("--pool", type=int, default=20, help="size of the demo task pool")
     p.add_argument("--qhat", type=float, help="conformal threshold to use")

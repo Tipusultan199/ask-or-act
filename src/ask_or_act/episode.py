@@ -68,16 +68,20 @@ class _Tracker:
         if drop:
             self.events.append({"pick": nxt, "kind": "drop"})
         history.append(f"{action} -> {'succeeded' if result.success else 'failed'}: {result.message}.")
+        moved = None
         if result.success:
             self.goal_ids = filter_goals(self.task, self.goal_ids, action, zone_of)
             self.told_ids = filter_goals(self.task, self.told_ids, action, zone_of)
             if any(p.kind == "displace" and p.after == nxt for p in self.task.perturbations):
-                what = self.world.displace(action.obj)
-                self.events.append({"pick": nxt, "kind": "displace", "what": what})
+                moved = self.world.displace(action.obj)
+                self.events.append({"pick": nxt, "kind": "displace", "what": moved})
                 if self.report_disturbances:
-                    history.append(f"observed: {what}.")
-        return {"success": result.success, "message": result.message, "sim_steps": result.sim_steps,
-                "sim_seconds": round(sim_s, 3), "drop": drop}
+                    history.append(f"observed: {moved}.")
+        out = {"success": result.success, "message": result.message, "sim_steps": result.sim_steps,
+               "sim_seconds": round(sim_s, 3), "drop": drop}
+        if moved:
+            out["moved"] = moved
+        return out
 
 
 def _true_letters(so, correct) -> list[str]:

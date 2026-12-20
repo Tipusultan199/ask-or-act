@@ -71,6 +71,51 @@ def test_cli_demo_writes_video(tmp_path):
     assert rec["policy"] == "conformal@0.1"
 
 
+def test_demo_replays_a_test_episode_of_a_finished_run(tmp_path, monkeypatch):
+    import ask_or_act.llm as llm_mod
+    import ask_or_act.runner as runner_mod
+    from ask_or_act.llm import CachedLLM, MockLLM
+
+    def cached_mock(cfg, worker_id=0, out_dir=None):  # the test double is normally not cached
+        m = MockLLM(seed=cfg.get("seed", 0) + 1000 * worker_id, **cfg["llm"].get("mock", {}))
+        return CachedLLM(m, path=os.path.join(out_dir, "cache", f"llm_w{worker_id}.jsonl")) if out_dir else m
+
+    monkeypatch.setattr(llm_mod, "make_llm", cached_mock)
+    monkeypatch.setattr(runner_mod, "make_llm", cached_mock)
+    smoke = os.path.join(ROOT, "configs", "smoke.yaml")
+    out = str(tmp_path / "run")
+    assert main(["run", "-c", smoke, "--set", "run.workers=1", "--set", "tasks.calib=12", "--set", "tasks.test=8",
+                 "--out", out]) == 0
+    runs = [json.loads(line) for line in open(os.path.join(out, "episodes", "conformal@0.1.jsonl"), encoding="utf-8")]
+    pick = [r for r in runs if r["n_actions"] >= 2][:2]  # episodes that move objects
+    assert pick
+    cache_before = open(os.path.join(out, "cache", "llm_w0.jsonl"), encoding="utf-8").read()
+    demo = str(tmp_path / "demo")
+    assert main(["demo", "-c", smoke, "--set", "tasks.test=8", "--split", "test",
+                 "--task", ",".join(r["task_id"] for r in pick), "--policy", "conformal@0.1",
+                 "--results", out, "--replay", out, "--no-video", "--out", demo]) == 0
+    for r in pick:
+        again = json.load(open(os.path.join(demo, f"{r['task_id']}_conformal-0.1.json"), encoding="utf-8"))
+        assert [s.get("action") for s in again["steps"]] == [s.get("action") for s in r["steps"]]
+        assert again["success"] == r["success"]
+        assert again["usage"]["calls"] > 0 and again["usage"]["cached"] == again["usage"]["calls"]  # all replayed
+    assert open(os.path.join(out, "cache", "llm_w0.jsonl"), encoding="utf-8").read() == cache_before  # untouched
+    assert main(["demo", "-c", smoke, "--split", "test", "--task", "test-multi-9999", "--qhat", "0.5",
+                 "--no-video", "--out", demo]) == 2  # unknown task
+
+
+def test_demo_captions_say_how_the_episode_ended():
+    from types import SimpleNamespace
+
+    from ask_or_act.cli import _ending
+
+    feasible, impossible = SimpleNamespace(feasible=True), SimpleNamespace(feasible=False)
+    assert _ending({"success": True, "terminated": "done"}, feasible) == "Task complete."
+    assert _ending({"success": True, "terminated": "infeasible"}, impossible).startswith("Correct: this task cannot")
+    assert _ending({"success": False, "terminated": "done"}, feasible) == (
+        "Task not completed: the robot stopped before the goal was reached.")
+
+
 def test_video_recorder(tmp_path):
     path = str(tmp_path / "v.mp4")
     rec = VideoRecorder(path, fps=5)

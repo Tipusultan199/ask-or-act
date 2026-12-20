@@ -102,6 +102,14 @@ sbatch hpc/demo.sbatch
 
 This records one captioned video per task family with the real model and the rendered robot, and writes `demo_videos_<jobid>.zip`. Rendering on the GPU uses `MUJOCO_GL=egl`. If EGL fails, set `MUJOCO_GL=osmesa` (software rendering, slower).
 
+These tasks come from a separate demo pool, so the videos show whatever the model does on them, failures included. To film particular test episodes of the main run instead, name them and replay the run's saved model replies. The robot then makes the same decisions as in the run, and the physics follows the same seed:
+
+```bash
+DEMO_ARGS="--split test --task test-ambiguous-0000,test-perturbed-0000 --replay results/main" sbatch hpc/demo.sbatch
+```
+
+Each video comes with a JSON record of its episode; compare it with the run's record in `results/main/episodes/` to confirm the replay matched.
+
 ## 7. Bring the results back
 
 In OnDemand, open **Files**, select the `results_*.zip` and `demo_videos_*.zip` files, and click **Download**. Then put them in your Downloads folder.
