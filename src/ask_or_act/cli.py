@@ -286,6 +286,9 @@ def cmd_demo(args) -> int:
         world.frame_hook = None
         if rec is not None:
             rec.close()
+            if rec.cut_frames:
+                print(f"  WARNING: in {rec.cut_frames} frames the caption was longer than {rec.max_lines} lines "
+                      "and was cut", file=sys.stderr)
         rows.append({k: r[k] for k in ("task_id", "family", "success", "terminated", "n_questions", "n_actions")})
         print(f"  -> success={r['success']} questions={r['n_questions']} actions={r['n_actions']}"
               + (f"  video: {path}" if rec is not None else ""))

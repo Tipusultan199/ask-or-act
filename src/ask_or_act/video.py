@@ -16,11 +16,12 @@ class VideoRecorder:
     with "Why:" are drawn in grey.
     """
 
-    def __init__(self, path: str, fps: int = 20, font_size: int | None = None, max_lines: int = 6):
+    def __init__(self, path: str, fps: int = 20, font_size: int | None = None, max_lines: int = 8):
         self.path = path
         self.fps = fps
         self.font_size = font_size
         self.max_lines = max_lines
+        self.cut_frames = 0  # frames whose caption did not fit in max_lines lines
         self.caption: list[tuple[str, tuple[int, int, int]]] = []
         self._writer = None
         self._font = None
@@ -67,6 +68,7 @@ class VideoRecorder:
         for text, color in self.caption:
             for part in textwrap.wrap(text, chars) or [""]:
                 if n >= self.max_lines:
+                    self.cut_frames += 1
                     return np.asarray(canvas)
                 d.text((10, y), part, fill=color, font=font)
                 y += self._line_h

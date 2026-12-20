@@ -124,3 +124,22 @@ def test_video_recorder(tmp_path):
         rec.add(np.full((101, 99, 3), 20 * i, dtype=np.uint8))
     rec.close()
     assert os.path.getsize(path) > 0
+
+
+def test_a_question_caption_fits_in_a_demo_frame(tmp_path):
+    caption = ("Task: Put the red cube on the black mat, then put the cylinder on the pink mat.",
+               'Robot: "I am not sure what you mean. Should I (A) put the green cylinder on the pink mat, or (B) put '
+               'the orange cylinder on the pink mat?"',
+               'Person: "B."',
+               "Why: green cylinder -> pink mat 62%, orange cylinder -> pink mat 38%. 2 options in the 90% set, so ask.")
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)  # the size of a rendered robot frame
+    fits = VideoRecorder(str(tmp_path / "a.mp4"), fps=5)
+    fits.set_caption(*caption)
+    fits.add(frame)
+    fits.close()
+    assert fits.cut_frames == 0
+    short = VideoRecorder(str(tmp_path / "b.mp4"), fps=5, max_lines=4)
+    short.set_caption(*caption)
+    short.add(frame)
+    short.close()
+    assert short.cut_frames == 1
