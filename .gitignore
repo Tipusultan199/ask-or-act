@@ -14,6 +14,9 @@ results/*/
 artifacts/
 *.mp4
 *.gif
+# demo media that the README shows
+!media/*.mp4
+!media/*.gif
 cache/
 *.log
 slurm-*.out
