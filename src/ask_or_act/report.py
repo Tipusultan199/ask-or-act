@@ -206,6 +206,22 @@ def _style(ax) -> None:
     ax.yaxis.label.set_color(INK2)
 
 
+def _representatives(tags, overall) -> list[str]:
+    """One setting per policy kind for the by-family figure: conformal@0.1 (else the middle setting),
+    and the threshold that asks about as often as it, so the two are compared at equal help."""
+    chosen = []
+    for kind in POLICY_SLOTS:
+        cands = [t for t in tags if _kind(t) == kind]
+        if not cands:
+            continue
+        pick = "conformal@0.1" if kind == "conformal" and "conformal@0.1" in cands else cands[len(cands) // 2]
+        ref = next((t for t in chosen if _kind(t) == "conformal"), None)
+        if kind == "threshold" and ref is not None:
+            pick = min(cands, key=lambda t: abs(overall[t]["help_rate"] - overall[ref]["help_rate"]))
+        chosen.append(pick)
+    return chosen
+
+
 def _figures(out_dir, tags, overall, family, qhat) -> list[str]:
     import matplotlib
 
@@ -285,12 +301,7 @@ def _figures(out_dir, tags, overall, family, qhat) -> list[str]:
         files.append(path)
 
     # 3. success by task family for one representative per policy kind
-    chosen = []
-    for kind in POLICY_SLOTS:
-        cands = [t for t in tags if _kind(t) == kind]
-        if cands:
-            pick = "conformal@0.1" if kind == "conformal" and "conformal@0.1" in cands else cands[len(cands) // 2]
-            chosen.append(pick)
+    chosen = _representatives(tags, overall)
     if chosen:
         import numpy as np
 

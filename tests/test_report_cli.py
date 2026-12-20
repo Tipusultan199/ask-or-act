@@ -4,7 +4,7 @@ import os
 import numpy as np
 
 from ask_or_act.cli import main
-from ask_or_act.report import _settings_line, summarize, wilson
+from ask_or_act.report import _representatives, _settings_line, summarize, wilson
 from ask_or_act.video import VideoRecorder
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -39,6 +39,15 @@ def test_settings_line_reads_old_and_new_configs(tmp_path):
     line = _settings_line(str(tmp_path))
     assert line.startswith("Reasoning for: propose · scoring: logprob, averaged over 4 presentations")
     assert "dialogue in the planner's history: no" in line and line.endswith("moved back reported: yes")
+
+
+def test_family_figure_compares_conformal_with_the_threshold_that_asks_as_often():
+    help_rate = {"conformal@0.05": 0.93, "conformal@0.1": 0.70, "conformal@0.2": 0.59,
+                 "threshold@0.5": 0.18, "threshold@0.7": 0.58, "threshold@0.9": 0.69, "never": 0.0, "always": 1.0}
+    overall = {t: {"help_rate": h} for t, h in help_rate.items()}
+    assert _representatives(list(help_rate), overall) == ["conformal@0.1", "threshold@0.9", "never", "always"]
+    no_conformal = {t: v for t, v in overall.items() if not t.startswith("conformal")}
+    assert _representatives(list(no_conformal), no_conformal)[0] == "threshold@0.7"  # the middle setting
 
 
 def test_cli_tasks_and_run(tmp_path, capsys):
